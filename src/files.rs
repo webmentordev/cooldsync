@@ -1,0 +1,241 @@
+use axum::{
+    Json,
+    body::Body,
+    extract::{Multipart, Path, Query, State},
+    http::{
+        StatusCode,
+        header::{CONTENT_DISPOSITION, CONTENT_TYPE},
+    },
+    response::IntoResponse,
+};
+use serde::{Deserialize, Serialize};
+use tokio::io::AsyncWriteExt;
+use tokio_util::io::ReaderStream;
+use uuid::Uuid;
+
+use crate::{
+    AppState,
+    access::{file_access, require_folder_owner, valid_name},
+    error::ApiError,
+    extract::AuthUser,
+};
+
+const STORAGE_DIR: &str = "data/files";
+
+pub fn storage_path(id: &str) -> String {
+    format!("{STORAGE_DIR}/{id}")
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct File {
+    pub id: String,
+    pub owner_id: String,
+    pub folder_id: Option<String>,
+    pub name: String,
+    pub size: i64,
+    pub mime: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Deserialize)]
+pub struct UploadQuery {
+    folder_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Rename {
+    name: String,
+}
+
+pub async fn upload(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<UploadQuery>,
+    mut multipart: Multipart,
+) -> Result<(StatusCode, Json<File>), ApiError> {
+    if let Some(folder_id) = &q.folder_id {
+        require_folder_owner(&state.pool, &user.id, folder_id).await?;
+    }
+
+    let mut field = multipart
+        .next_field()
+        .await
+        .map_err(|_| ApiError::BadRequest("Invalid upload"))?
+        .ok_or(ApiError::BadRequest("No file"))?;
+
+    let name = valid_name(
+        field
+            .file_name()
+            .ok_or(ApiError::BadRequest("Missing file name"))?,
+    )?;
+    let mime = field
+        .content_type()
+        .unwrap_or("application/octet-stream")
+        .to_string();
+
+    let id = Uuid::now_v7().to_string();
+    let path = storage_path(&id);
+
+    tokio::fs::create_dir_all(STORAGE_DIR).await?;
+    let mut out = tokio::fs::File::create(&path).await?;
+    let mut size: i64 = 0;
+
+    let written: Result<(), ApiError> = async {
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|_| ApiError::BadRequest("Upload interrupted"))?
+        {
+            size += chunk.len() as i64;
+            out.write_all(&chunk).await?;
+        }
+        out.flush().await?;
+        Ok(())
+    }
+    .await;
+
+    if let Err(e) = written {
+        let _ = tokio::fs::remove_file(&path).await;
+        return Err(e);
+    }
+
+    let name = match unique_name(&state.pool, &user.id, q.folder_id.as_deref(), &name).await {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&path).await;
+            return Err(e);
+        }
+    };
+
+    let row = sqlx::query_as::<_, File>(
+        "INSERT INTO files (id, owner_id, folder_id, name, size, mime)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
+    )
+    .bind(&id)
+    .bind(&user.id)
+    .bind(&q.folder_id)
+    .bind(&name)
+    .bind(size)
+    .bind(&mime)
+    .fetch_one(&state.pool)
+    .await;
+
+    match row {
+        Ok(file) => Ok((StatusCode::CREATED, Json(file))),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&path).await;
+            Err(e.into())
+        }
+    }
+}
+
+pub async fn download(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    if !file_access(&state.pool, &user.id, &id).await? {
+        return Err(ApiError::NotFound);
+    }
+
+    let (name, mime): (String, String) =
+        sqlx::query_as("SELECT name, mime FROM files WHERE id = ?")
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
+
+    let file = tokio::fs::File::open(storage_path(&id))
+        .await
+        .map_err(|_| ApiError::NotFound)?;
+
+    Ok((
+        [
+            (CONTENT_TYPE, mime),
+            (
+                CONTENT_DISPOSITION,
+                format!(
+                    "attachment; filename*=UTF-8''{}",
+                    urlencoding::encode(&name)
+                ),
+            ),
+        ],
+        Body::from_stream(ReaderStream::new(file)),
+    ))
+}
+
+pub async fn rename(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<Rename>,
+) -> Result<Json<File>, ApiError> {
+    let name = valid_name(&req.name)?;
+
+    let file: Option<File> = sqlx::query_as(
+        "UPDATE files SET name = ?, updated_at = datetime('now')
+         WHERE id = ? AND owner_id = ? RETURNING *",
+    )
+    .bind(&name)
+    .bind(&id)
+    .bind(&user.id)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    file.map(Json).ok_or(ApiError::NotFound)
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM files WHERE id = ? AND owner_id = ?")
+        .bind(&id)
+        .bind(&user.id)
+        .execute(&state.pool)
+        .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+
+    let _ = tokio::fs::remove_file(storage_path(&id)).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn unique_name(
+    pool: &sqlx::SqlitePool,
+    owner_id: &str,
+    folder_id: Option<&str>,
+    name: &str,
+) -> Result<String, ApiError> {
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+
+    let mut candidate = name.to_string();
+    let mut n = 0;
+
+    loop {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM files
+                WHERE owner_id = ? AND COALESCE(folder_id, '') = COALESCE(?, '') AND name = ?
+            )",
+        )
+        .bind(owner_id)
+        .bind(folder_id)
+        .bind(&candidate)
+        .fetch_one(pool)
+        .await?;
+
+        if !exists {
+            return Ok(candidate);
+        }
+
+        n += 1;
+        candidate = format!("{stem}_{n}{ext}");
+    }
+}
