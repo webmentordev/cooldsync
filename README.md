@@ -25,7 +25,6 @@ Create a `.env` file in the project root:
 ```env
 JWT_SECRET=your-secret-here
 PORT=6577
-DOMAIN=http://127.0.0.1:6577
 ```
 
 Generate a `JWT_SECRET` with:
@@ -60,7 +59,6 @@ Sign in with these, then add other users from the Users page. Delete `auth.txt` 
 |---|---|---|
 | `JWT_SECRET` | none, required | Secret used to sign session tokens |
 | `PORT` | `6577` | Port to listen on |
-| `DOMAIN` | `http://127.0.0.1:<PORT>` | Public URL of the instance |
 
 
 ## Future changes
