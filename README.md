@@ -14,6 +14,8 @@ Cooldsync is an open-source, self-hosted cloud storage platform delivered as a s
 
 ## Build & Run
 
+### Option 1: Build from source
+
 Build the project with the included script:
 
 ```bash
@@ -43,6 +45,68 @@ Start the server:
 
 Open `http://localhost:6577` in your browser.
 
+### Option 2: Docker
+
+Build the image:
+
+```bash
+docker build -t cooldsync .
+```
+
+Run the container:
+
+```bash
+docker run -d --name cooldsync \
+  -p 6577:6577 \
+  -e JWT_SECRET=$(openssl rand -hex 32) \
+  -v cooldsync-data:/data \
+  cooldsync
+```
+
+Keep your `JWT_SECRET` somewhere safe. If it changes between runs, all existing sessions are invalidated.
+
+Open `http://localhost:6577` in your browser.
+
+All persistent data (database, uploaded files, and `auth.txt`) is stored in the `/data` volume.
+
+To read the admin credentials on first launch:
+
+```bash
+docker cp cooldsync:/data/auth.txt .
+```
+
+### Option 3: Docker Compose
+
+Create a `.env` file next to `compose.yml`:
+
+```env
+JWT_SECRET=your-secret-here
+```
+
+Then start it:
+
+```bash
+docker compose up -d
+```
+
+`compose.yml`:
+
+```yaml
+services:
+  cooldsync:
+    build: .
+    ports:
+      - "6577:6577"
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      - cooldsync-data:/data
+    restart: unless-stopped
+
+volumes:
+  cooldsync-data:
+```
+
 ## First Login
 
 On first startup, an admin account is created and its credentials are written to `auth.txt`:
@@ -60,11 +124,10 @@ Sign in with these, then add other users from the Users page. Delete `auth.txt` 
 | `JWT_SECRET` | none, required | Secret used to sign session tokens |
 | `PORT` | `6577` | Port to listen on |
 
-
 ## Future changes
-```
+
 - Public APIs
 - UI improvements
 - Realtime notifications
-- Logging activity
-```
+- Activity logging
+- User's info, who shared the file

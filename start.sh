@@ -1,4 +1,8 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-cd ui && npx nuxi generate
-cd .. && cargo build --release && cd ./target/release/ && ./cooldsync
+cd "$(dirname "$0")"
+
+(cd ui && npx nuxi generate)
+cargo build --release
+./target/release/cooldsync

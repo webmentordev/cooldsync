@@ -20,3 +20,10 @@ rust-embed = "8"
 mime_guess = "2"
 tokio-util = { version = "0.7", features = ["io"] }
 urlencoding = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
