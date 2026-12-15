@@ -1,50 +1,69 @@
 <template>
-    <div ref="dropZone" class="relative flex flex-col gap-4">
+    <div ref="dropZone" class="relative min-h-full">
         <div v-if="isOverDropZone && isOwner"
-            class="absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-indigo-500 bg-indigo-50/90 text-indigo-700 font-medium">
+            class="absolute inset-0 z-30 m-2 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-primary-light/90 font-medium text-primary">
             Drop files to upload
         </div>
 
-        <div class="flex items-center gap-3">
-            <button v-if="data.folder" class="text-gray-600 hover:text-indigo-600" @click="up">← Back</button>
-            <h1 class="flex-1 text-xl font-semibold truncate">{{ data.folder ? data.folder.name : 'My files' }}</h1>
+        <div class="sticky top-0 z-20 flex items-center gap-2 h-14 px-4 bg-white border-b border-gray-200">
+            <button v-if="data.folder"
+                class="w-9 h-9 rounded-full flex items-center justify-center text-gray-600 hover:bg-gray-100"
+                aria-label="Back" @click="up">
+                <AppIcon name="back" class="w-5 h-5" />
+            </button>
+            <h1 class="flex-1 min-w-0 text-lg font-semibold truncate">{{ data.folder ? data.folder.name : 'All files' }}
+            </h1>
 
-            <template v-if="isOwner">
-                <button class="px-3 py-2 text-sm bg-white rounded-lg shadow hover:bg-gray-50" @click="newFolder">
-                    New folder
-                </button>
+            <div v-if="isOwner" ref="newRoot" class="relative">
                 <button
-                    class="px-3 py-2 text-sm text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-60"
-                    :disabled="busy" @click="openDialog()">
-                    Upload
+                    class="flex items-center gap-1 h-9 pl-3 pr-4 rounded-full bg-primary text-sm font-medium text-white hover:bg-primary-hover"
+                    @click="newOpen = !newOpen">
+                    <AppIcon name="add" class="w-5 h-5" />
+                    New
                 </button>
-            </template>
+                <div v-if="newOpen"
+                    class="absolute right-0 mt-2 w-52 py-1 bg-white rounded-xl shadow-lg ring-1 ring-black/5">
+                    <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
+                        @click="chooseUpload">
+                        <AppIcon name="upload" class="w-5 h-5 text-gray-500" />
+                        Upload files
+                    </button>
+                    <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
+                        @click="newFolder">
+                        <AppIcon name="newFolder" class="w-5 h-5 text-gray-500" />
+                        New folder
+                    </button>
+                </div>
+            </div>
         </div>
 
-        <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
+        <p v-if="error" class="mx-4 mt-3 px-3 py-2 rounded-lg bg-red-50 text-sm text-red-700">{{ error }}</p>
 
-        <div v-if="uploads.length" class="bg-white rounded-xl shadow divide-y divide-gray-100">
-            <div class="px-4 py-2 flex items-center text-sm text-gray-500">
-                <span class="flex-1">{{ doneCount }} of {{ uploads.length }} uploaded</span>
-                <button v-if="!busy" class="hover:text-gray-900" @click="uploads = []">Dismiss</button>
+        <div v-if="uploads.length" class="border-b border-gray-200 bg-gray-50">
+            <div class="flex items-center px-4 py-2 text-sm text-gray-600">
+                <span class="flex-1">{{ busy ? 'Uploading' : 'Uploaded' }} {{ doneCount }} of {{ uploads.length
+                    }}</span>
+                <button v-if="!busy" class="text-primary hover:underline" @click="uploads = []">Dismiss</button>
             </div>
-            <div v-for="(u, i) in uploads" :key="i" class="px-4 py-3 flex flex-col gap-2">
+            <div v-for="(u, i) in uploads" :key="i" class="px-4 pb-3 flex flex-col gap-1">
                 <div class="flex items-center gap-3 text-sm">
                     <span class="flex-1 truncate">{{ u.name }}</span>
                     <span v-if="u.status === 'error'" class="text-red-600">{{ u.message }}</span>
                     <span v-else-if="u.status === 'waiting'" class="text-gray-400">Waiting</span>
                     <span v-else class="text-gray-500">{{ percent(u) }}%</span>
                 </div>
-                <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                <div class="h-1.5 bg-gray-200 rounded-full overflow-hidden">
                     <div class="h-full transition-all"
-                        :class="u.status === 'error' ? 'bg-red-500' : u.status === 'done' ? 'bg-green-500' : 'bg-indigo-600'"
+                        :class="u.status === 'error' ? 'bg-red-500' : u.status === 'done' ? 'bg-green-500' : 'bg-primary'"
                         :style="{ width: percent(u) + '%' }" />
                 </div>
             </div>
         </div>
 
-        <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id" @open="open" @download="onDownload"
-            @share="(kind, item) => (shareTarget = { kind, item })" @rename="rename" @remove="remove" />
+        <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id"
+            :empty-hint="isOwner ? 'Upload files or create a folder to get started' : 'This folder is empty'"
+            @open="open" @download="onDownload" @share="(kind, item) => (shareTarget = { kind, item })" @rename="rename"
+            @remove="remove" />
 
         <ShareModal v-if="shareTarget" :kind="shareTarget.kind" :item="shareTarget.item" @close="shareTarget = null" />
     </div>
@@ -64,6 +83,10 @@ const error = ref('')
 const uploads = ref([])
 const shareTarget = ref(null)
 const dropZone = ref(null)
+const newRoot = ref(null)
+const newOpen = ref(false)
+
+onClickOutside(newRoot, () => (newOpen.value = false))
 
 const folderId = computed(() => route.query.folder || undefined)
 const isOwner = computed(() => !data.value.folder || data.value.folder.owner_id === me.value?.id)
@@ -138,6 +161,11 @@ const { isOverDropZone } = useDropZone(dropZone, {
     onDrop: (files) => upload(files ?? []),
 })
 
+function chooseUpload() {
+    newOpen.value = false
+    openDialog()
+}
+
 function open(id) {
     navigateTo({ path: '/', query: { folder: id } })
 }
@@ -149,6 +177,7 @@ function up() {
 }
 
 function newFolder() {
+    newOpen.value = false
     const name = prompt('Folder name')
     if (!name) return
     run(() =>

@@ -1,3 +1,4 @@
+use axum::extract::multipart::Field;
 use axum::{
     Json,
     body::Body,
@@ -48,22 +49,12 @@ pub struct Rename {
     name: String,
 }
 
-pub async fn upload(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(q): Query<UploadQuery>,
-    mut multipart: Multipart,
-) -> Result<(StatusCode, Json<File>), ApiError> {
-    if let Some(folder_id) = &q.folder_id {
-        require_folder_owner(&state.pool, &user.id, folder_id).await?;
-    }
-
-    let mut field = multipart
-        .next_field()
-        .await
-        .map_err(|_| ApiError::BadRequest("Invalid upload"))?
-        .ok_or(ApiError::BadRequest("No file"))?;
-
+pub async fn save_upload(
+    state: &AppState,
+    owner_id: &str,
+    folder_id: Option<&str>,
+    mut field: Field<'_>,
+) -> Result<File, ApiError> {
     let name = valid_name(
         field
             .file_name()
@@ -100,7 +91,7 @@ pub async fn upload(
         return Err(e);
     }
 
-    let name = match unique_name(&state.pool, &user.id, q.folder_id.as_deref(), &name).await {
+    let name = match unique_name(&state.pool, owner_id, folder_id, &name).await {
         Ok(n) => n,
         Err(e) => {
             let _ = tokio::fs::remove_file(&path).await;
@@ -113,8 +104,8 @@ pub async fn upload(
          VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
     )
     .bind(&id)
-    .bind(&user.id)
-    .bind(&q.folder_id)
+    .bind(owner_id)
+    .bind(folder_id)
     .bind(&name)
     .bind(size)
     .bind(&mime)
@@ -122,12 +113,32 @@ pub async fn upload(
     .await;
 
     match row {
-        Ok(file) => Ok((StatusCode::CREATED, Json(file))),
+        Ok(file) => Ok(file),
         Err(e) => {
             let _ = tokio::fs::remove_file(&path).await;
             Err(e.into())
         }
     }
+}
+
+pub async fn upload(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<UploadQuery>,
+    mut multipart: Multipart,
+) -> Result<(StatusCode, Json<File>), ApiError> {
+    if let Some(folder_id) = &q.folder_id {
+        require_folder_owner(&state.pool, &user.id, folder_id).await?;
+    }
+
+    let field = multipart
+        .next_field()
+        .await
+        .map_err(|_| ApiError::BadRequest("Invalid upload"))?
+        .ok_or(ApiError::BadRequest("No file"))?;
+
+    let file = save_upload(&state, &user.id, q.folder_id.as_deref(), field).await?;
+    Ok((StatusCode::CREATED, Json(file)))
 }
 
 pub async fn download(

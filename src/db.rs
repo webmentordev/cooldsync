@@ -63,6 +63,15 @@ pub async fn init(pool: &SqlitePool) -> Result<()> {
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
             PRIMARY KEY (file_id, user_id)
         )",
+        "CREATE TABLE IF NOT EXISTS api_tokens (
+            id            TEXT PRIMARY KEY NOT NULL,
+            owner_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            name          TEXT NOT NULL,
+            token_hash    TEXT NOT NULL UNIQUE,
+            token_prefix  TEXT NOT NULL,
+            created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+            last_used_at  TEXT
+        )",
     ];
 
     for sql in statements {

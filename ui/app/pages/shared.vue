@@ -1,10 +1,13 @@
 <template>
-    <div class="flex flex-col gap-4">
-        <h1 class="text-xl font-semibold">Shared with me</h1>
+    <div>
+        <div class="sticky top-0 z-20 flex items-center h-14 px-4 bg-white border-b border-gray-200">
+            <h1 class="text-lg font-semibold">Shared with you</h1>
+        </div>
 
-        <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
+        <p v-if="error" class="mx-4 mt-3 px-3 py-2 rounded-lg bg-red-50 text-sm text-red-700">{{ error }}</p>
 
-        <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id"
+        <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id" empty-title="Nothing shared with you yet"
+            empty-hint="Files and folders other people share with you will show up here"
             @open="(id) => navigateTo({ path: '/', query: { folder: id } })" @download="onDownload" />
     </div>
 </template>
@@ -23,7 +26,7 @@ async function onDownload(file) {
     error.value = ''
     try {
         await download(file)
-    } catch (e) {
+    } catch {
         error.value = 'Download failed'
     }
 }

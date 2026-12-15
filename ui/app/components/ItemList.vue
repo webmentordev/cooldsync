@@ -1,51 +1,107 @@
 <template>
-    <div class="bg-white rounded-xl shadow divide-y divide-gray-100">
-        <p v-if="!folders.length && !files.length" class="p-8 text-center text-gray-500">Nothing here</p>
-
-        <div v-for="f in folders" :key="f.id" class="flex items-center gap-3 px-4 py-3">
-            <button class="flex-1 text-left font-medium hover:text-indigo-600" @click="$emit('open', f.id)">
-                📁 {{ f.name }}
-                <span class="ml-2 text-xs font-normal text-gray-400">
-                    {{ f.item_count }} {{ f.item_count === 1 ? 'item' : 'items' }}
-                </span>
-            </button>
-            <template v-if="f.owner_id === meId">
-                <button class="text-sm text-gray-500 hover:text-indigo-600"
-                    @click="$emit('share', 'folder', f)">Share</button>
-                <button class="text-sm text-gray-500 hover:text-indigo-600"
-                    @click="$emit('rename', 'folder', f)">Rename</button>
-                <button class="text-sm text-gray-500 hover:text-red-600"
-                    @click="$emit('remove', 'folder', f)">Delete</button>
-            </template>
+    <div ref="root">
+        <div v-if="!rows.length" class="flex flex-col items-center gap-2 px-4 py-24 text-center">
+            <AppIcon name="folder" class="w-16 h-16 text-gray-300" />
+            <p class="text-lg font-medium text-gray-700">{{ emptyTitle }}</p>
+            <p class="text-sm text-gray-500">{{ emptyHint }}</p>
         </div>
 
-        <div v-for="f in files" :key="f.id" class="flex items-center gap-3 px-4 py-3">
-            <button class="flex-1 text-left hover:text-indigo-600" @click="$emit('download', f)">
-                📄 {{ f.name }}
-                <span class="ml-2 text-xs text-gray-400">{{ formatSize(f.size) }}</span>
-            </button>
-            <template v-if="f.owner_id === meId">
-                <button class="text-sm text-gray-500 hover:text-indigo-600"
-                    @click="$emit('share', 'file', f)">Share</button>
-                <button class="text-sm text-gray-500 hover:text-indigo-600"
-                    @click="$emit('rename', 'file', f)">Rename</button>
-                <button class="text-sm text-gray-500 hover:text-red-600"
-                    @click="$emit('remove', 'file', f)">Delete</button>
-            </template>
-        </div>
+        <template v-else>
+            <div class="flex items-center h-10 px-4 text-sm text-gray-500 border-b border-gray-200">
+                <span class="flex-1">Name</span>
+                <span class="w-28 hidden sm:block text-right">Size</span>
+                <span class="w-36 hidden md:block text-right">Modified</span>
+                <span class="w-12" />
+            </div>
+
+            <div v-for="r in rows" :key="r.key"
+                class="flex items-center h-14 px-4 border-b border-gray-100 hover:bg-gray-50">
+                <button class="flex-1 min-w-0 flex items-center gap-3 text-left"
+                    @click="r.kind === 'folder' ? $emit('open', r.item.id) : $emit('download', r.item)">
+                    <AppIcon :name="r.kind" class="w-9 h-9"
+                        :class="r.kind === 'folder' ? 'text-primary' : 'text-gray-400'" />
+                    <span class="truncate" :class="r.kind === 'folder' ? 'font-medium' : ''">{{ r.item.name }}</span>
+                </button>
+
+                <span class="w-28 hidden sm:block text-sm text-gray-500 text-right">{{ sizeLabel(r) }}</span>
+                <span class="w-36 hidden md:block text-sm text-gray-500 text-right">{{ ago(r.item.updated_at) }}</span>
+
+                <div class="relative w-12 flex justify-end">
+                    <button v-if="hasMenu(r)"
+                        class="w-9 h-9 rounded-full flex items-center justify-center text-gray-600 hover:bg-gray-200"
+                        aria-label="Actions" @click="openKey = openKey === r.key ? null : r.key">
+                        <AppIcon name="more" class="w-5 h-5" />
+                    </button>
+
+                    <div v-if="openKey === r.key"
+                        class="absolute right-0 top-full z-10 mt-1 w-48 py-1 bg-white rounded-xl shadow-lg ring-1 ring-black/5">
+                        <button v-if="r.kind === 'file'"
+                            class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
+                            @click="pick('download', r)">
+                            <AppIcon name="download" class="w-5 h-5 text-gray-500" />
+                            Download
+                        </button>
+                        <template v-if="r.item.owner_id === meId">
+                            <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
+                                @click="pick('share', r)">
+                                <AppIcon name="share" class="w-5 h-5 text-gray-500" />
+                                Share
+                            </button>
+                            <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
+                                @click="pick('rename', r)">
+                                <AppIcon name="edit" class="w-5 h-5 text-gray-500" />
+                                Rename
+                            </button>
+                            <button
+                                class="w-full flex items-center gap-3 px-4 py-2 text-left text-red-600 hover:bg-red-50"
+                                @click="pick('remove', r)">
+                                <AppIcon name="delete" class="w-5 h-5" />
+                                Delete
+                            </button>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </template>
     </div>
 </template>
 
 <script setup>
-defineProps({
+const props = defineProps({
     folders: { type: Array, default: () => [] },
     files: { type: Array, default: () => [] },
     meId: { type: String, default: '' },
+    emptyTitle: { type: String, default: 'No files in here' },
+    emptyHint: { type: String, default: 'Upload files or create a folder to get started' },
 })
 
-defineEmits(['open', 'download', 'share', 'rename', 'remove'])
+const emit = defineEmits(['open', 'download', 'share', 'rename', 'remove'])
 
-function formatSize(bytes) {
+const root = ref(null)
+const openKey = ref(null)
+onClickOutside(root, () => (openKey.value = null))
+
+const rows = computed(() => [
+    ...props.folders.map((item) => ({ kind: 'folder', item, key: `folder:${item.id}` })),
+    ...props.files.map((item) => ({ kind: 'file', item, key: `file:${item.id}` })),
+])
+
+function hasMenu(r) {
+    return r.kind === 'file' || r.item.owner_id === props.meId
+}
+
+function pick(action, r) {
+    openKey.value = null
+    if (action === 'download') emit('download', r.item)
+    else emit(action, r.kind, r.item)
+}
+
+function sizeLabel(r) {
+    if (r.kind === 'folder') {
+        const n = r.item.item_count
+        return `${n} ${n === 1 ? 'item' : 'items'}`
+    }
+    let bytes = r.item.size
     if (bytes < 1024) return `${bytes} B`
     const units = ['KB', 'MB', 'GB', 'TB']
     let i = -1
@@ -54,5 +110,22 @@ function formatSize(bytes) {
         i++
     } while (bytes >= 1024 && i < units.length - 1)
     return `${bytes.toFixed(1)} ${units[i]}`
+}
+
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+const units = [
+    ['year', 31536000],
+    ['month', 2592000],
+    ['day', 86400],
+    ['hour', 3600],
+    ['minute', 60],
+]
+
+function ago(value) {
+    const seconds = (new Date(value.replace(' ', 'T') + 'Z').getTime() - Date.now()) / 1000
+    for (const [unit, size] of units) {
+        if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit)
+    }
+    return 'just now'
 }
 </script>

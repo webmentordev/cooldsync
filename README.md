@@ -126,8 +126,8 @@ Sign in with these, then add other users from the Users page. Delete `auth.txt` 
 
 ## Future changes
 
-- Public APIs
-- UI improvements
+✔️ Public APIs & Usage example
+✔️ UI improvements
 - Realtime notifications
 - Activity logging
 - User's info, who shared the file

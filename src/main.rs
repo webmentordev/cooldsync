@@ -5,7 +5,9 @@ mod error;
 mod extract;
 mod files;
 mod folders;
+mod public;
 mod shares;
+mod tokens;
 mod users;
 
 use auth::*;
@@ -85,11 +87,17 @@ async fn main() -> Result<()> {
         .route("/files/{id}", patch(files::rename).delete(files::delete))
         .route("/files/{id}/download", get(files::download))
         .route("/shares/{kind}/{id}", get(shares::list).post(shares::add))
-        .route("/shares/{kind}/{id}/{user_id}", delete(shares::remove));
+        .route("/shares/{kind}/{id}/{user_id}", delete(shares::remove))
+        .route("/tokens", get(tokens::list).post(tokens::create))
+        .route("/tokens/{id}", delete(tokens::delete));
 
     let app = Router::new()
         .route("/health", get(health_check))
         .route("/auth/login", post(login))
+        .route(
+            "/public/upload",
+            post(public::upload).layer(DefaultBodyLimit::disable()),
+        )
         .nest("/api", api)
         .fallback(static_handler)
         .with_state(state);
