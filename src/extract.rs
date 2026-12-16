@@ -10,14 +10,18 @@ use crate::{AppState, auth::Claims, error::ApiError};
 pub struct AuthUser {
     pub id: String,
     pub role: String,
-}
-
-pub struct ApiTokenAuth {
-    pub owner_id: String,
+    pub username: String,
 }
 
 pub struct AdminUser {
     pub id: String,
+    pub username: String,
+}
+
+pub struct ApiTokenAuth {
+    pub owner_id: String,
+    pub owner_username: String,
+    pub token_name: String,
 }
 
 impl FromRequestParts<AppState> for AdminUser {
@@ -28,7 +32,10 @@ impl FromRequestParts<AppState> for AdminUser {
         if user.role != "admin" {
             return Err(ApiError::Forbidden);
         }
-        Ok(AdminUser { id: user.id })
+        Ok(AdminUser {
+            id: user.id,
+            username: user.username,
+        })
     }
 }
 
@@ -43,16 +50,25 @@ impl FromRequestParts<AppState> for ApiTokenAuth {
             .and_then(|v| v.strip_prefix("Bearer "))
             .ok_or(ApiError::Unauthorized)?;
 
-        let owner_id: Option<String> = sqlx::query_scalar(
+        let row: Option<(String, String)> = sqlx::query_as(
             "UPDATE api_tokens SET last_used_at = datetime('now')
-             WHERE token_hash = ? RETURNING owner_id",
+     WHERE token_hash = ? RETURNING owner_id, name",
         )
         .bind(hash_token(token))
         .fetch_optional(&state.pool)
         .await?;
 
+        let (owner_id, token_name) = row.ok_or(ApiError::Unauthorized)?;
+
+        let owner_username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
+            .bind(&owner_id)
+            .fetch_one(&state.pool)
+            .await?;
+
         Ok(ApiTokenAuth {
-            owner_id: owner_id.ok_or(ApiError::Unauthorized)?,
+            owner_id,
+            owner_username,
+            token_name,
         })
     }
 }
@@ -75,14 +91,18 @@ impl FromRequestParts<AppState> for AuthUser {
         )
         .map_err(|_| ApiError::Unauthorized)?;
 
-        let role: Option<String> = sqlx::query_scalar("SELECT role FROM users WHERE id = ?")
-            .bind(&data.claims.sub)
-            .fetch_optional(&state.pool)
-            .await?;
+        let row: Option<(String, String)> =
+            sqlx::query_as("SELECT role, username FROM users WHERE id = ?")
+                .bind(&data.claims.sub)
+                .fetch_optional(&state.pool)
+                .await?;
+
+        let (role, username) = row.ok_or(ApiError::Unauthorized)?;
 
         Ok(AuthUser {
             id: data.claims.sub,
-            role: role.ok_or(ApiError::Unauthorized)?,
+            role,
+            username,
         })
     }
 }

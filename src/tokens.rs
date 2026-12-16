@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::{AppState, error::ApiError, extract::AdminUser};
+use crate::{AppState, activity, error::ApiError, extract::AdminUser};
 
 pub fn hash_token(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
@@ -80,6 +80,16 @@ pub async fn create(
     .fetch_one(&state.pool)
     .await?;
 
+    activity::record(
+        &state.pool,
+        Some(&admin.id),
+        &admin.username,
+        "token.create",
+        Some(&info.name),
+        None,
+    )
+    .await;
+
     Ok((StatusCode::CREATED, Json(CreatedToken { info, token })))
 }
 
@@ -88,14 +98,23 @@ pub async fn delete(
     admin: AdminUser,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let result = sqlx::query("DELETE FROM api_tokens WHERE id = ? AND owner_id = ?")
-        .bind(&id)
-        .bind(&admin.id)
-        .execute(&state.pool)
-        .await?;
+    let name: Option<String> =
+        sqlx::query_scalar("DELETE FROM api_tokens WHERE id = ? AND owner_id = ? RETURNING name")
+            .bind(&id)
+            .bind(&admin.id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let name = name.ok_or(ApiError::NotFound)?;
 
-    if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound);
-    }
+    activity::record(
+        &state.pool,
+        Some(&admin.id),
+        &admin.username,
+        "token.revoke",
+        Some(&name),
+        None,
+    )
+    .await;
+
     Ok(StatusCode::NO_CONTENT)
 }

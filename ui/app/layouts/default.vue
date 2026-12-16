@@ -61,6 +61,7 @@ const items = computed(() => {
     if (me.value?.role === 'admin') {
         list.push({ to: '/users', label: 'Users', icon: 'person' })
         list.push({ to: '/tokens', label: 'API tokens', icon: 'key' })
+        list.push({ to: '/logs', label: 'Activity', icon: 'history' })
     }
     return list
 })

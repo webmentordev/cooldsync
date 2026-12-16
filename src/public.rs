@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::valid_name,
+    activity,
     error::ApiError,
     extract::ApiTokenAuth,
     files::{File, save_upload},
@@ -65,26 +66,33 @@ pub async fn upload(
 ) -> Result<(StatusCode, Json<File>), ApiError> {
     let pool = &state.pool;
 
-    let share_user: Option<String> = match q
+    let share_user: Option<(String, String)> = match q
         .share_with
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
         Some(who) => {
-            let id: Option<String> = sqlx::query_scalar(
-                "SELECT id FROM users WHERE email = ? COLLATE NOCASE OR username = ?",
+            let found: Option<(String, String)> = sqlx::query_as(
+                "SELECT id, username FROM users WHERE email = ? COLLATE NOCASE OR username = ?",
             )
             .bind(who)
             .bind(who)
             .fetch_optional(pool)
             .await?;
-            Some(id.ok_or(ApiError::BadRequest("User not found"))?)
+            Some(found.ok_or(ApiError::BadRequest("User not found"))?)
         }
         None => None,
     };
 
-    let folder_id = match q.folder.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let folder_path = q
+        .folder
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let folder_id = match &folder_path {
         Some(path) => Some(ensure_folder_path(pool, &auth.owner_id, path).await?),
         None => None,
     };
@@ -97,15 +105,31 @@ pub async fn upload(
 
     let file = save_upload(&state, &auth.owner_id, folder_id.as_deref(), field).await?;
 
-    if let Some(user_id) = share_user {
+    let mut detail = format!("via API token \"{}\"", auth.token_name);
+    if let Some(path) = &folder_path {
+        detail.push_str(&format!(", in {path}"));
+    }
+
+    if let Some((user_id, username)) = share_user {
         if user_id != auth.owner_id {
             sqlx::query("INSERT OR IGNORE INTO file_shares (file_id, user_id) VALUES (?, ?)")
                 .bind(&file.id)
                 .bind(&user_id)
                 .execute(pool)
                 .await?;
+            detail.push_str(&format!(", shared with {username}"));
         }
     }
+
+    activity::record(
+        pool,
+        Some(&auth.owner_id),
+        &auth.owner_username,
+        "file.upload",
+        Some(&file.name),
+        Some(&detail),
+    )
+    .await;
 
     Ok((StatusCode::CREATED, Json(file)))
 }

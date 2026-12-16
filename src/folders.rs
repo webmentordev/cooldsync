@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::{folder_access, require_folder_owner, valid_name},
+    activity,
     error::ApiError,
     extract::AuthUser,
     files::{File, storage_path},
@@ -165,7 +166,7 @@ pub async fn create(
         require_folder_owner(&state.pool, &user.id, parent).await?;
     }
 
-    let folder = sqlx::query_as(
+    let folder: Folder = sqlx::query_as(
         "INSERT INTO folders (id, owner_id, parent_id, name) VALUES (?, ?, ?, ?) RETURNING *",
     )
     .bind(Uuid::now_v7().to_string())
@@ -174,6 +175,16 @@ pub async fn create(
     .bind(&name)
     .fetch_one(&state.pool)
     .await?;
+
+    activity::record(
+        &state.pool,
+        Some(&user.id),
+        &user.username,
+        "folder.create",
+        Some(&folder.name),
+        None,
+    )
+    .await;
 
     Ok((StatusCode::CREATED, Json(folder)))
 }
@@ -186,6 +197,14 @@ pub async fn rename(
 ) -> Result<Json<Folder>, ApiError> {
     let name = valid_name(&req.name)?;
 
+    let old: Option<String> =
+        sqlx::query_scalar("SELECT name FROM folders WHERE id = ? AND owner_id = ?")
+            .bind(&id)
+            .bind(&user.id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let old = old.ok_or(ApiError::NotFound)?;
+
     let folder: Option<Folder> = sqlx::query_as(
         "UPDATE folders SET name = ?, updated_at = datetime('now')
          WHERE id = ? AND owner_id = ? RETURNING *",
@@ -195,8 +214,19 @@ pub async fn rename(
     .bind(&user.id)
     .fetch_optional(&state.pool)
     .await?;
+    let folder = folder.ok_or(ApiError::NotFound)?;
 
-    folder.map(Json).ok_or(ApiError::NotFound)
+    activity::record(
+        &state.pool,
+        Some(&user.id),
+        &user.username,
+        "folder.rename",
+        Some(&folder.name),
+        Some(&format!("from {old}")),
+    )
+    .await;
+
+    Ok(Json(folder))
 }
 
 pub async fn delete(
@@ -217,19 +247,27 @@ pub async fn delete(
     .fetch_all(&state.pool)
     .await?;
 
-    let result = sqlx::query("DELETE FROM folders WHERE id = ? AND owner_id = ?")
-        .bind(&id)
-        .bind(&user.id)
-        .execute(&state.pool)
-        .await?;
-
-    if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound);
-    }
+    let name: Option<String> =
+        sqlx::query_scalar("DELETE FROM folders WHERE id = ? AND owner_id = ? RETURNING name")
+            .bind(&id)
+            .bind(&user.id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let name = name.ok_or(ApiError::NotFound)?;
 
     for file_id in file_ids {
         let _ = tokio::fs::remove_file(storage_path(&file_id)).await;
     }
+
+    activity::record(
+        &state.pool,
+        Some(&user.id),
+        &user.username,
+        "folder.delete",
+        Some(&name),
+        None,
+    )
+    .await;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -1,4 +1,5 @@
 mod access;
+mod activity;
 mod auth;
 mod db;
 mod error;
@@ -63,6 +64,11 @@ async fn main() -> Result<()> {
         .await?;
 
     init(&pool).await?;
+
+    sqlx::query("DELETE FROM activity_logs WHERE created_at < datetime('now', '-90 days')")
+        .execute(&pool)
+        .await?;
+
     seed_admin(&pool).await?;
 
     let state = AppState {
@@ -89,7 +95,8 @@ async fn main() -> Result<()> {
         .route("/shares/{kind}/{id}", get(shares::list).post(shares::add))
         .route("/shares/{kind}/{id}/{user_id}", delete(shares::remove))
         .route("/tokens", get(tokens::list).post(tokens::create))
-        .route("/tokens/{id}", delete(tokens::delete));
+        .route("/tokens/{id}", delete(tokens::delete))
+        .route("/logs", get(activity::list));
 
     let app = Router::new()
         .route("/health", get(health_check))

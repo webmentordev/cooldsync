@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::{file_access, require_folder_owner, valid_name},
+    activity,
     error::ApiError,
     extract::AuthUser,
 };
@@ -138,6 +139,17 @@ pub async fn upload(
         .ok_or(ApiError::BadRequest("No file"))?;
 
     let file = save_upload(&state, &user.id, q.folder_id.as_deref(), field).await?;
+
+    activity::record(
+        &state.pool,
+        Some(&user.id),
+        &user.username,
+        "file.upload",
+        Some(&file.name),
+        None,
+    )
+    .await;
+
     Ok((StatusCode::CREATED, Json(file)))
 }
 
@@ -159,6 +171,16 @@ pub async fn download(
     let file = tokio::fs::File::open(storage_path(&id))
         .await
         .map_err(|_| ApiError::NotFound)?;
+
+    activity::record(
+        &state.pool,
+        Some(&user.id),
+        &user.username,
+        "file.download",
+        Some(&name),
+        None,
+    )
+    .await;
 
     Ok((
         [
@@ -183,6 +205,14 @@ pub async fn rename(
 ) -> Result<Json<File>, ApiError> {
     let name = valid_name(&req.name)?;
 
+    let old: Option<String> =
+        sqlx::query_scalar("SELECT name FROM files WHERE id = ? AND owner_id = ?")
+            .bind(&id)
+            .bind(&user.id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let old = old.ok_or(ApiError::NotFound)?;
+
     let file: Option<File> = sqlx::query_as(
         "UPDATE files SET name = ?, updated_at = datetime('now')
          WHERE id = ? AND owner_id = ? RETURNING *",
@@ -192,8 +222,19 @@ pub async fn rename(
     .bind(&user.id)
     .fetch_optional(&state.pool)
     .await?;
+    let file = file.ok_or(ApiError::NotFound)?;
 
-    file.map(Json).ok_or(ApiError::NotFound)
+    activity::record(
+        &state.pool,
+        Some(&user.id),
+        &user.username,
+        "file.rename",
+        Some(&file.name),
+        Some(&format!("from {old}")),
+    )
+    .await;
+
+    Ok(Json(file))
 }
 
 pub async fn delete(
@@ -201,17 +242,26 @@ pub async fn delete(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let result = sqlx::query("DELETE FROM files WHERE id = ? AND owner_id = ?")
-        .bind(&id)
-        .bind(&user.id)
-        .execute(&state.pool)
-        .await?;
-
-    if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound);
-    }
+    let name: Option<String> =
+        sqlx::query_scalar("DELETE FROM files WHERE id = ? AND owner_id = ? RETURNING name")
+            .bind(&id)
+            .bind(&user.id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let name = name.ok_or(ApiError::NotFound)?;
 
     let _ = tokio::fs::remove_file(storage_path(&id)).await;
+
+    activity::record(
+        &state.pool,
+        Some(&user.id),
+        &user.username,
+        "file.delete",
+        Some(&name),
+        None,
+    )
+    .await;
+
     Ok(StatusCode::NO_CONTENT)
 }
 

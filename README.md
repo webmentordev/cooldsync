@@ -126,8 +126,11 @@ Sign in with these, then add other users from the Users page. Delete `auth.txt` 
 
 ## Future changes
 
-✔️ Public APIs & Usage example
-✔️ UI improvements
+- ✔️ Public APIs & Usage example
+- ✔️ UI improvements
+- ✔️ Activity logging with 90 days cleanup
 - Realtime notifications
-- Activity logging
 - User's info, who shared the file
+- User's & admin creds update
+- Admin password update using CLI
+- Download & keep the file direct from the URL

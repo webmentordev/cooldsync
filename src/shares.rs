@@ -6,7 +6,7 @@ use axum::{
 use serde::Deserialize;
 use sqlx::AssertSqlSafe;
 
-use crate::{AppState, error::ApiError, extract::AuthUser, users::UserInfo};
+use crate::{AppState, activity, error::ApiError, extract::AuthUser, users::UserInfo};
 
 #[derive(Deserialize)]
 pub struct AddShare {
@@ -26,14 +26,14 @@ async fn require_owner(
     table: &str,
     user_id: &str,
     id: &str,
-) -> Result<(), ApiError> {
-    let sql = format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ? AND owner_id = ?)");
-    let ok: bool = sqlx::query_scalar(AssertSqlSafe(sql))
+) -> Result<String, ApiError> {
+    let sql = format!("SELECT name FROM {table} WHERE id = ? AND owner_id = ?");
+    let name: Option<String> = sqlx::query_scalar(AssertSqlSafe(sql))
         .bind(id)
         .bind(user_id)
-        .fetch_one(&state.pool)
+        .fetch_optional(&state.pool)
         .await?;
-    if ok { Ok(()) } else { Err(ApiError::NotFound) }
+    name.ok_or(ApiError::NotFound)
 }
 
 pub async fn list(
@@ -64,26 +64,36 @@ pub async fn add(
     Json(req): Json<AddShare>,
 ) -> Result<StatusCode, ApiError> {
     let (table, share_table, col) = tables(&kind)?;
-    require_owner(&state, table, &user.id, &id).await?;
+    let name = require_owner(&state, table, &user.id, &id).await?;
 
     if req.user_id == user.id {
         return Err(ApiError::BadRequest("Cannot share with yourself"));
     }
 
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE id = ?)")
+    let target: Option<String> = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
         .bind(&req.user_id)
-        .fetch_one(&state.pool)
+        .fetch_optional(&state.pool)
         .await?;
-    if !exists {
-        return Err(ApiError::BadRequest("User not found"));
-    }
+    let target = target.ok_or(ApiError::BadRequest("User not found"))?;
 
     let sql = format!("INSERT OR IGNORE INTO {share_table} ({col}, user_id) VALUES (?, ?)");
-    sqlx::query(AssertSqlSafe(sql))
+    let result = sqlx::query(AssertSqlSafe(sql))
         .bind(&id)
         .bind(&req.user_id)
         .execute(&state.pool)
         .await?;
+
+    if result.rows_affected() > 0 {
+        activity::record(
+            &state.pool,
+            Some(&user.id),
+            &user.username,
+            &format!("{kind}.share"),
+            Some(&name),
+            Some(&format!("with {target}")),
+        )
+        .await;
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -94,14 +104,32 @@ pub async fn remove(
     Path((kind, id, target)): Path<(String, String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let (table, share_table, col) = tables(&kind)?;
-    require_owner(&state, table, &user.id, &id).await?;
+    let name = require_owner(&state, table, &user.id, &id).await?;
 
     let sql = format!("DELETE FROM {share_table} WHERE {col} = ? AND user_id = ?");
-    sqlx::query(AssertSqlSafe(sql))
+    let result = sqlx::query(AssertSqlSafe(sql))
         .bind(&id)
         .bind(&target)
         .execute(&state.pool)
         .await?;
+
+    if result.rows_affected() > 0 {
+        let target_name: Option<String> =
+            sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
+                .bind(&target)
+                .fetch_optional(&state.pool)
+                .await?;
+
+        activity::record(
+            &state.pool,
+            Some(&user.id),
+            &user.username,
+            &format!("{kind}.unshare"),
+            Some(&name),
+            Some(&format!("from {}", target_name.unwrap_or(target))),
+        )
+        .await;
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -72,6 +72,16 @@ pub async fn init(pool: &SqlitePool) -> Result<()> {
             created_at    TEXT NOT NULL DEFAULT (datetime('now')),
             last_used_at  TEXT
         )",
+        "CREATE TABLE IF NOT EXISTS activity_logs (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    TEXT,
+            username   TEXT NOT NULL,
+            action     TEXT NOT NULL,
+            target     TEXT,
+            detail     TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )",
+        "CREATE INDEX IF NOT EXISTS activity_action ON activity_logs (action)",
     ];
 
     for sql in statements {

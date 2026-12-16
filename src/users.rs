@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    AppState,
+    AppState, activity,
     error::ApiError,
     extract::{AdminUser, AuthUser},
 };
@@ -55,7 +55,7 @@ pub async fn list(
 
 pub async fn create(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Json(req): Json<CreateUser>,
 ) -> Result<(StatusCode, Json<UserInfo>), ApiError> {
     let email = req.email.trim().to_lowercase();
@@ -78,7 +78,7 @@ pub async fn create(
         .await
         .map_err(|_| ApiError::Internal)??;
 
-    let created = sqlx::query_as(
+    let created: UserInfo = sqlx::query_as(
         "INSERT INTO users (id, email, username, password_hash, role)
          VALUES (?, ?, ?, ?, 'user')
          RETURNING id, email, username, role",
@@ -89,6 +89,16 @@ pub async fn create(
     .bind(&hash)
     .fetch_one(&state.pool)
     .await?;
+
+    activity::record(
+        &state.pool,
+        Some(&admin.id),
+        &admin.username,
+        "user.create",
+        Some(&created.username),
+        None,
+    )
+    .await;
 
     Ok((StatusCode::CREATED, Json(created)))
 }

@@ -1,8 +1,3 @@
-use std::{
-    sync::OnceLock,
-    time::{SystemTime, UNIX_EPOCH},
-};
-
 use argon2::{
     Argon2,
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
@@ -16,8 +11,12 @@ use axum::{
 use jsonwebtoken::{EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::{
+    sync::OnceLock,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use crate::AppState;
+use crate::{AppState, activity};
 
 const TOKEN_TTL_SECS: u64 = 60 * 60 * 3600;
 
@@ -76,8 +75,8 @@ pub async fn login(
     State(state): State<AppState>,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, AuthError> {
-    let row: Option<(String, String)> = sqlx::query_as(
-        "SELECT id, password_hash FROM users
+    let row: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT id, password_hash, username FROM users
          WHERE email = ? COLLATE NOCASE OR username = ?",
     )
     .bind(&req.login)
@@ -86,8 +85,8 @@ pub async fn login(
     .await
     .map_err(internal)?;
 
-    let (user_id, hash) = match row {
-        Some((id, hash)) => (Some(id), hash),
+    let (found, hash) = match row {
+        Some((id, hash, username)) => (Some((id, username)), hash),
         None => (None, dummy_hash().to_string()),
     };
 
@@ -102,10 +101,35 @@ pub async fn login(
     .map_err(internal)?
     .is_some();
 
-    let user_id = match (valid, user_id) {
-        (true, Some(id)) => id,
-        _ => return Err(AuthError::InvalidCredentials),
+    let (user_id, username) = match (valid, found) {
+        (true, Some(user)) => user,
+        (_, found) => {
+            let (id, name, reason) = match &found {
+                Some((id, username)) => (Some(id.as_str()), username.as_str(), "wrong password"),
+                None => (None, req.login.as_str(), "unknown user"),
+            };
+            activity::record(
+                &state.pool,
+                id,
+                name,
+                "auth.login_failed",
+                None,
+                Some(reason),
+            )
+            .await;
+            return Err(AuthError::InvalidCredentials);
+        }
     };
+
+    activity::record(
+        &state.pool,
+        Some(&user_id),
+        &username,
+        "auth.login",
+        None,
+        None,
+    )
+    .await;
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
