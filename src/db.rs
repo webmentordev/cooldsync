@@ -144,3 +144,80 @@ pub async fn seed_admin(pool: &SqlitePool) -> Result<()> {
 
     Ok(())
 }
+
+pub async fn set_password(pool: &SqlitePool, email: &str, password: &str) -> Result<()> {
+    if password.len() < 8 {
+        return Err(anyhow!("password must be at least 8 characters"));
+    }
+
+    let email = email.trim().to_lowercase();
+
+    let salt = SaltString::generate(&mut OsRng);
+    let password_hash = Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map_err(|e| anyhow!("failed to hash password: {e}"))?
+        .to_string();
+
+    let result = sqlx::query("UPDATE users SET password_hash = ? WHERE email = ?")
+        .bind(&password_hash)
+        .bind(&email)
+        .execute(pool)
+        .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(anyhow!("no user found with email {email}"));
+    }
+
+    if email == "admin@admin.com" {
+        tokio::fs::write(
+            "auth.txt",
+            format!("email: {email}\nusername: admin\npassword: {password}\n"),
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
+pub async fn set_email(pool: &SqlitePool, old_email: &str, new_email: &str) -> Result<()> {
+    let old_email = old_email.trim().to_lowercase();
+    let new_email = new_email.trim().to_lowercase();
+
+    if !new_email.contains('@') {
+        return Err(anyhow!("invalid email"));
+    }
+
+    let result = sqlx::query("UPDATE users SET email = ? WHERE email = ?")
+        .bind(&new_email)
+        .bind(&old_email)
+        .execute(pool)
+        .await
+        .map_err(|e| match e {
+            sqlx::Error::Database(ref db) if db.is_unique_violation() => {
+                anyhow!("email {new_email} is already in use")
+            }
+            other => other.into(),
+        })?;
+
+    if result.rows_affected() == 0 {
+        return Err(anyhow!("no user found with email {old_email}"));
+    }
+
+    if old_email == "admin@admin.com" {
+        if let Ok(contents) = tokio::fs::read_to_string("auth.txt").await {
+            let updated: Vec<String> = contents
+                .lines()
+                .map(|line| {
+                    if line.starts_with("email:") {
+                        format!("email: {new_email}")
+                    } else {
+                        line.to_string()
+                    }
+                })
+                .collect();
+            tokio::fs::write("auth.txt", updated.join("\n") + "\n").await?;
+        }
+    }
+
+    Ok(())
+}

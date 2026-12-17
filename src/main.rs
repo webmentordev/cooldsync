@@ -65,6 +65,29 @@ async fn main() -> Result<()> {
 
     init(&pool).await?;
 
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("set-password") => {
+            let (Some(email), Some(password)) = (args.get(2), args.get(3)) else {
+                return Err(anyhow::anyhow!(
+                    "usage: set-password <email> <new_password>"
+                ));
+            };
+            set_password(&pool, email, password).await?;
+            println!("Password updated for {email}");
+            return Ok(());
+        }
+        Some("set-email") => {
+            let (Some(old), Some(new)) = (args.get(2), args.get(3)) else {
+                return Err(anyhow::anyhow!("usage: set-email <old_email> <new_email>"));
+            };
+            set_email(&pool, old, new).await?;
+            println!("Email updated: {old} -> {new}");
+            return Ok(());
+        }
+        _ => {}
+    }
+
     sqlx::query("DELETE FROM activity_logs WHERE created_at < datetime('now', '-90 days')")
         .execute(&pool)
         .await?;

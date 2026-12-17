@@ -1,5 +1,6 @@
 /target
 .env
+cooldsync
 *.db
 *.db-shm
 *.db-wal

@@ -11,6 +11,9 @@ Cooldsync is an open-source, self-hosted cloud storage platform delivered as a s
 - Admin-only user management
 - Upload progress indicator
 - SQLite with WAL mode, no external services required
+- Activity logging with 90 days cleanup
+- Public API for uploading
+- CLI to update any user's password or email
 
 ## Build & Run
 
@@ -117,6 +120,44 @@ On first startup, an admin account is created and its credentials are written to
 
 Sign in with these, then add other users from the Users page. Delete `auth.txt` once you have saved the password somewhere safe.
 
+## Managing Credentials (CLI)
+
+Update any user's password or email from the command line. Both commands exit right after running, so the server does not start.
+
+Change a password:
+
+```bash
+./cooldsync set-password <email> <new_password>
+```
+
+Change an email:
+
+```bash
+./cooldsync set-email <old_email> <new_email>
+```
+
+Examples:
+
+```bash
+./cooldsync set-password admin@admin.com MyNewStrongPass123
+./cooldsync set-email admin@admin.com me@example.com
+```
+
+Notes:
+
+- Passwords must be at least 8 characters.
+- Emails are trimmed and lowercased, and the new email must not already be in use.
+- When the `admin@admin.com` password is changed, `auth.txt` is updated with the new password. Changing that account's email updates the `email:` line in `auth.txt`.
+- Other users' credentials are never written to `auth.txt`.
+- Run the command from the same directory as `data.db`.
+- Passwords passed as arguments can end up in your shell history. Clear it afterwards or prefix the command with a space if your shell supports that.
+
+With Docker:
+
+```bash
+docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass123
+```
+
 ## Configuration
 
 | Variable | Default | Description |
@@ -129,8 +170,10 @@ Sign in with these, then add other users from the Users page. Delete `auth.txt` 
 - ✔️ Public APIs & Usage example
 - ✔️ UI improvements
 - ✔️ Activity logging with 90 days cleanup
+- ✔️ Admin password update using CLI
+- ✔️ User's & admin creds update using CLI
 - Realtime notifications
 - User's info, who shared the file
-- User's & admin creds update
-- Admin password update using CLI
 - Download & keep the file direct from the URL
+- Add Github actions build
+- Add files moving in folders
