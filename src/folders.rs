@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
-    access::{folder_access, require_folder_owner, valid_name},
+    access::{folder_access, folder_label, require_folder_owner, valid_name},
     activity,
     error::ApiError,
     extract::AuthUser,
@@ -34,6 +34,31 @@ pub struct Listing {
     files: Vec<File>,
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+pub struct SharedFolder {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    folder: Folder,
+    owner_username: String,
+    owner_email: String,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct SharedFile {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    file: File,
+    owner_username: String,
+    owner_email: String,
+}
+
+#[derive(Serialize)]
+pub struct SharedListing {
+    folder: Option<Folder>,
+    folders: Vec<SharedFolder>,
+    files: Vec<SharedFile>,
+}
+
 #[derive(Deserialize)]
 pub struct BrowseQuery {
     folder_id: Option<String>,
@@ -48,6 +73,11 @@ pub struct CreateFolder {
 #[derive(Deserialize)]
 pub struct Rename {
     name: String,
+}
+
+#[derive(Deserialize)]
+pub struct MoveReq {
+    parent_id: Option<String>,
 }
 
 pub async fn browse(
@@ -125,13 +155,16 @@ pub async fn browse(
 pub async fn shared(
     State(state): State<AppState>,
     user: AuthUser,
-) -> Result<Json<Listing>, ApiError> {
+) -> Result<Json<SharedListing>, ApiError> {
     let folders = sqlx::query_as(
         "SELECT f.*,
             (SELECT COUNT(*) FROM files WHERE folder_id = f.id) +
-            (SELECT COUNT(*) FROM folders WHERE parent_id = f.id) AS item_count
+            (SELECT COUNT(*) FROM folders WHERE parent_id = f.id) AS item_count,
+            o.username AS owner_username,
+            o.email AS owner_email
          FROM folders f
          JOIN folder_shares s ON s.folder_id = f.id
+         JOIN users o ON o.id = f.owner_id
          WHERE s.user_id = ?
          ORDER BY f.name",
     )
@@ -140,15 +173,20 @@ pub async fn shared(
     .await?;
 
     let files = sqlx::query_as(
-        "SELECT f.* FROM files f
+        "SELECT f.*,
+            o.username AS owner_username,
+            o.email AS owner_email
+         FROM files f
          JOIN file_shares s ON s.file_id = f.id
-         WHERE s.user_id = ? ORDER BY f.name",
+         JOIN users o ON o.id = f.owner_id
+         WHERE s.user_id = ?
+         ORDER BY f.name",
     )
     .bind(&user.id)
     .fetch_all(&state.pool)
     .await?;
 
-    Ok(Json(Listing {
+    Ok(Json(SharedListing {
         folder: None,
         folders,
         files,
@@ -223,6 +261,90 @@ pub async fn rename(
         "folder.rename",
         Some(&folder.name),
         Some(&format!("from {old}")),
+    )
+    .await;
+
+    Ok(Json(folder))
+}
+
+pub async fn move_to(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<MoveReq>,
+) -> Result<Json<Folder>, ApiError> {
+    if let Some(dest) = &req.parent_id {
+        require_folder_owner(&state.pool, &user.id, dest).await?;
+    }
+
+    let current: Option<Folder> =
+        sqlx::query_as("SELECT * FROM folders WHERE id = ? AND owner_id = ?")
+            .bind(&id)
+            .bind(&user.id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let current = current.ok_or(ApiError::NotFound)?;
+
+    if current.parent_id == req.parent_id {
+        return Ok(Json(current));
+    }
+
+    if let Some(dest) = &req.parent_id {
+        let cycle: bool = sqlx::query_scalar(
+            "WITH RECURSIVE down(id) AS (
+                SELECT id FROM folders WHERE id = ?1
+                UNION ALL
+                SELECT f.id FROM folders f JOIN down d ON f.parent_id = d.id
+            )
+            SELECT EXISTS(SELECT 1 FROM down WHERE id = ?2)",
+        )
+        .bind(&id)
+        .bind(dest)
+        .fetch_one(&state.pool)
+        .await?;
+        if cycle {
+            return Err(ApiError::BadRequest(
+                "Cannot move a folder into itself or its subfolders",
+            ));
+        }
+    }
+
+    let clash: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM folders
+            WHERE owner_id = ? AND COALESCE(parent_id, '') = COALESCE(?, '') AND name = ?
+        )",
+    )
+    .bind(&user.id)
+    .bind(&req.parent_id)
+    .bind(&current.name)
+    .fetch_one(&state.pool)
+    .await?;
+    if clash {
+        return Err(ApiError::Conflict(
+            "A folder with this name already exists in the destination",
+        ));
+    }
+
+    let folder: Option<Folder> = sqlx::query_as(
+        "UPDATE folders SET parent_id = ?, updated_at = datetime('now')
+         WHERE id = ? AND owner_id = ? RETURNING *",
+    )
+    .bind(&req.parent_id)
+    .bind(&id)
+    .bind(&user.id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let folder = folder.ok_or(ApiError::NotFound)?;
+
+    let dest = folder_label(&state.pool, req.parent_id.as_deref()).await?;
+    activity::record(
+        &state.pool,
+        Some(&user.id),
+        &user.username,
+        "folder.move",
+        Some(&folder.name),
+        Some(&format!("to {dest}")),
     )
     .await;
 

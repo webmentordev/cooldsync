@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
-    access::{file_access, require_folder_owner, valid_name},
+    access::{file_access, folder_label, require_folder_owner, valid_name},
     activity,
     error::ApiError,
     extract::AuthUser,
@@ -48,6 +48,11 @@ pub struct UploadQuery {
 #[derive(Deserialize)]
 pub struct Rename {
     name: String,
+}
+
+#[derive(Deserialize)]
+pub struct MoveReq {
+    parent_id: Option<String>,
 }
 
 pub async fn save_upload(
@@ -231,6 +236,69 @@ pub async fn rename(
         "file.rename",
         Some(&file.name),
         Some(&format!("from {old}")),
+    )
+    .await;
+
+    Ok(Json(file))
+}
+
+pub async fn move_to(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<MoveReq>,
+) -> Result<Json<File>, ApiError> {
+    if let Some(dest) = &req.parent_id {
+        require_folder_owner(&state.pool, &user.id, dest).await?;
+    }
+
+    let current: Option<File> = sqlx::query_as("SELECT * FROM files WHERE id = ? AND owner_id = ?")
+        .bind(&id)
+        .bind(&user.id)
+        .fetch_optional(&state.pool)
+        .await?;
+    let current = current.ok_or(ApiError::NotFound)?;
+
+    if current.folder_id == req.parent_id {
+        return Ok(Json(current));
+    }
+
+    let clash: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM files
+            WHERE owner_id = ? AND COALESCE(folder_id, '') = COALESCE(?, '') AND name = ?
+        )",
+    )
+    .bind(&user.id)
+    .bind(&req.parent_id)
+    .bind(&current.name)
+    .fetch_one(&state.pool)
+    .await?;
+    if clash {
+        return Err(ApiError::Conflict(
+            "A file with this name already exists in the destination",
+        ));
+    }
+
+    let file: Option<File> = sqlx::query_as(
+        "UPDATE files SET folder_id = ?, updated_at = datetime('now')
+         WHERE id = ? AND owner_id = ? RETURNING *",
+    )
+    .bind(&req.parent_id)
+    .bind(&id)
+    .bind(&user.id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let file = file.ok_or(ApiError::NotFound)?;
+
+    let dest = folder_label(&state.pool, req.parent_id.as_deref()).await?;
+    activity::record(
+        &state.pool,
+        Some(&user.id),
+        &user.username,
+        "file.move",
+        Some(&file.name),
+        Some(&format!("to {dest}")),
     )
     .await;
 

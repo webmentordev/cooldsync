@@ -89,3 +89,16 @@ pub async fn require_folder_owner(
             .await?;
     if ok { Ok(()) } else { Err(ApiError::NotFound) }
 }
+
+pub async fn folder_label(pool: &SqlitePool, folder_id: Option<&str>) -> Result<String, ApiError> {
+    match folder_id {
+        None => Ok("My files".to_string()),
+        Some(id) => {
+            let name: Option<String> = sqlx::query_scalar("SELECT name FROM folders WHERE id = ?")
+                .bind(id)
+                .fetch_optional(pool)
+                .await?;
+            Ok(name.unwrap_or_default())
+        }
+    }
+}

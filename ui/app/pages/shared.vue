@@ -6,7 +6,8 @@
 
         <p v-if="error" class="mx-4 mt-3 px-3 py-2 rounded-lg bg-red-50 text-sm text-red-700">{{ error }}</p>
 
-        <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id" empty-title="Nothing shared with you yet"
+        <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id" show-owner
+            empty-title="Nothing shared with you yet"
             empty-hint="Files and folders other people share with you will show up here"
             @open="(id) => navigateTo({ path: '/', query: { folder: id } })" @download="onDownload" />
     </div>

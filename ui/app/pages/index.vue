@@ -63,9 +63,11 @@
         <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id"
             :empty-hint="isOwner ? 'Upload files or create a folder to get started' : 'This folder is empty'"
             @open="open" @download="onDownload" @share="(kind, item) => (shareTarget = { kind, item })" @rename="rename"
-            @remove="remove" />
+            @move="(kind, item) => (moveTarget = { kind, item })" @remove="remove" />
 
         <ShareModal v-if="shareTarget" :kind="shareTarget.kind" :item="shareTarget.item" @close="shareTarget = null" />
+        <MoveModal v-if="moveTarget" :kind="moveTarget.kind" :item="moveTarget.item" @close="moveTarget = null"
+            @moved="onMoved" />
     </div>
 </template>
 
@@ -82,6 +84,7 @@ const data = ref({ folder: null, folders: [], files: [] })
 const error = ref('')
 const uploads = ref([])
 const shareTarget = ref(null)
+const moveTarget = ref(null)
 const dropZone = ref(null)
 const newRoot = ref(null)
 const newOpen = ref(false)
@@ -117,6 +120,11 @@ function percent(u) {
     if (u.status === 'waiting') return 0
     if (u.status === 'done' || u.size === 0) return 100
     return Math.floor((u.loaded / u.size) * 100)
+}
+
+function onMoved() {
+    moveTarget.value = null
+    load()
 }
 
 async function upload(files) {

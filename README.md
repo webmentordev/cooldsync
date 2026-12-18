@@ -99,7 +99,7 @@ services:
   cooldsync:
     build: .
     ports:
-      - "6577:6577"
+      - "127.0.0.1:6577:6577"
     environment:
       JWT_SECRET: ${JWT_SECRET}
     volumes:
@@ -172,8 +172,16 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 - ✔️ Activity logging with 90 days cleanup
 - ✔️ Admin password update using CLI
 - ✔️ User's & admin creds update using CLI
+- ✔️ User's info, who shared the file
+- ✔️ Add files moving in folders
 - Realtime notifications
-- User's info, who shared the file
 - Download & keep the file direct from the URL
 - Add Github actions build
-- Add files moving in folders
+- Images & Videos preview in the panel
+- Show shared file status to the user who shared
+
+```
+docker build -t ahmertahir/cooldsync:0.1.3 -t ahmertahir/cooldsync:latest .
+docker push ahmertahir/cooldsync:0.1.3
+docker push ahmertahir/cooldsync:latest
+```

@@ -2,7 +2,7 @@ services:
   cooldsync:
     build: .
     ports:
-      - "6577:6577"
+      - "127.0.0.1:6577:6577"
     environment:
       JWT_SECRET: ${JWT_SECRET}
     volumes:

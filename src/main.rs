@@ -109,11 +109,13 @@ async fn main() -> Result<()> {
             "/folders/{id}",
             patch(folders::rename).delete(folders::delete),
         )
+        .route("/folders/{id}/move", patch(folders::move_to))
         .route(
             "/files",
             post(files::upload).layer(DefaultBodyLimit::disable()),
         )
         .route("/files/{id}", patch(files::rename).delete(files::delete))
+        .route("/files/{id}/move", patch(files::move_to))
         .route("/files/{id}/download", get(files::download))
         .route("/shares/{kind}/{id}", get(shares::list).post(shares::add))
         .route("/shares/{kind}/{id}/{user_id}", delete(shares::remove))

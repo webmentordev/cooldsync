@@ -18,9 +18,16 @@
                 class="flex items-center h-14 px-4 border-b border-gray-100 hover:bg-gray-50">
                 <button class="flex-1 min-w-0 flex items-center gap-3 text-left"
                     @click="r.kind === 'folder' ? $emit('open', r.item.id) : $emit('download', r.item)">
-                    <AppIcon :name="r.kind" class="w-9 h-9"
+                    <AppIcon :name="r.kind" class="w-9 h-9 shrink-0"
                         :class="r.kind === 'folder' ? 'text-primary' : 'text-gray-400'" />
-                    <span class="truncate" :class="r.kind === 'folder' ? 'font-medium' : ''">{{ r.item.name }}</span>
+                    <span class="min-w-0">
+                        <span class="block truncate" :class="r.kind === 'folder' ? 'font-medium' : ''">{{ r.item.name
+                        }}</span>
+                        <span v-if="showOwner && r.item.owner_username" class="block truncate text-xs text-gray-500"
+                            :title="r.item.owner_email">
+                            Shared by {{ r.item.owner_username }} · {{ r.item.owner_email }}
+                        </span>
+                    </span>
                 </button>
 
                 <span class="w-28 hidden sm:block text-sm text-gray-500 text-right">{{ sizeLabel(r) }}</span>
@@ -52,12 +59,18 @@
                                 <AppIcon name="edit" class="w-5 h-5 text-gray-500" />
                                 Rename
                             </button>
+                            <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
+                                @click="pick('move', r)">
+                                <AppIcon name="move" class="w-5 h-5 text-gray-500" />
+                                Move
+                            </button>
                             <button
                                 class="w-full flex items-center gap-3 px-4 py-2 text-left text-red-600 hover:bg-red-50"
                                 @click="pick('remove', r)">
                                 <AppIcon name="delete" class="w-5 h-5" />
                                 Delete
                             </button>
+
                         </template>
                     </div>
                 </div>
@@ -71,11 +84,12 @@ const props = defineProps({
     folders: { type: Array, default: () => [] },
     files: { type: Array, default: () => [] },
     meId: { type: String, default: '' },
+    showOwner: { type: Boolean, default: false },
     emptyTitle: { type: String, default: 'No files in here' },
     emptyHint: { type: String, default: 'Upload files or create a folder to get started' },
 })
 
-const emit = defineEmits(['open', 'download', 'share', 'rename', 'remove'])
+const emit = defineEmits(['open', 'download', 'share', 'rename', 'move', 'remove'])
 
 const root = ref(null)
 const openKey = ref(null)
