@@ -23,6 +23,10 @@ pub struct Folder {
     pub name: String,
     #[sqlx(default)]
     pub item_count: i64,
+    #[sqlx(default)]
+    pub shared_count: i64,
+    #[sqlx(default)]
+    pub shared_with: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -91,16 +95,35 @@ pub async fn browse(
         let folders = sqlx::query_as(
             "SELECT f.*,
                 (SELECT COUNT(*) FROM files WHERE folder_id = f.id) +
-                (SELECT COUNT(*) FROM folders WHERE parent_id = f.id) AS item_count
+                (SELECT COUNT(*) FROM folders WHERE parent_id = f.id) AS item_count,
+                CASE WHEN f.owner_id = ?1
+                    THEN (SELECT COUNT(*) FROM folder_shares WHERE folder_id = f.id)
+                    ELSE 0 END AS shared_count,
+                CASE WHEN f.owner_id = ?1
+                    THEN (SELECT group_concat(u.username, ', ')
+                          FROM folder_shares s JOIN users u ON u.id = s.user_id
+                          WHERE s.folder_id = f.id)
+                    END AS shared_with
              FROM folders f
-             WHERE f.owner_id = ? AND f.parent_id IS NULL
+             WHERE f.owner_id = ?1 AND f.parent_id IS NULL
              ORDER BY f.name",
         )
         .bind(&user.id)
         .fetch_all(pool)
         .await?;
         let files = sqlx::query_as(
-            "SELECT * FROM files WHERE owner_id = ? AND folder_id IS NULL ORDER BY name",
+            "SELECT f.*,
+                CASE WHEN f.owner_id = ?1
+                    THEN (SELECT COUNT(*) FROM file_shares WHERE file_id = f.id)
+                    ELSE 0 END AS shared_count,
+                CASE WHEN f.owner_id = ?1
+                    THEN (SELECT group_concat(u.username, ', ')
+                          FROM file_shares s JOIN users u ON u.id = s.user_id
+                          WHERE s.file_id = f.id)
+                    END AS shared_with
+             FROM files f
+             WHERE f.owner_id = ?1 AND f.folder_id IS NULL
+             ORDER BY f.name",
         )
         .bind(&user.id)
         .fetch_all(pool)
@@ -132,18 +155,41 @@ pub async fn browse(
     let folders = sqlx::query_as(
         "SELECT f.*,
             (SELECT COUNT(*) FROM files WHERE folder_id = f.id) +
-            (SELECT COUNT(*) FROM folders WHERE parent_id = f.id) AS item_count
+            (SELECT COUNT(*) FROM folders WHERE parent_id = f.id) AS item_count,
+            CASE WHEN f.owner_id = ?1
+                THEN (SELECT COUNT(*) FROM folder_shares WHERE folder_id = f.id)
+                ELSE 0 END AS shared_count,
+            CASE WHEN f.owner_id = ?1
+                THEN (SELECT group_concat(u.username, ', ')
+                      FROM folder_shares s JOIN users u ON u.id = s.user_id
+                      WHERE s.folder_id = f.id)
+                END AS shared_with
          FROM folders f
-         WHERE f.parent_id = ?
+         WHERE f.parent_id = ?2
          ORDER BY f.name",
     )
+    .bind(&user.id)
     .bind(&folder_id)
     .fetch_all(pool)
     .await?;
-    let files = sqlx::query_as("SELECT * FROM files WHERE folder_id = ? ORDER BY name")
-        .bind(&folder_id)
-        .fetch_all(pool)
-        .await?;
+    let files = sqlx::query_as(
+        "SELECT f.*,
+            CASE WHEN f.owner_id = ?1
+                THEN (SELECT COUNT(*) FROM file_shares WHERE file_id = f.id)
+                ELSE 0 END AS shared_count,
+            CASE WHEN f.owner_id = ?1
+                THEN (SELECT group_concat(u.username, ', ')
+                      FROM file_shares s JOIN users u ON u.id = s.user_id
+                      WHERE s.file_id = f.id)
+                END AS shared_with
+         FROM files f
+         WHERE f.folder_id = ?2
+         ORDER BY f.name",
+    )
+    .bind(&user.id)
+    .bind(&folder_id)
+    .fetch_all(pool)
+    .await?;
 
     Ok(Json(Listing {
         folder: Some(folder),

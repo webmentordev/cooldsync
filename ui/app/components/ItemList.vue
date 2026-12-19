@@ -17,15 +17,20 @@
             <div v-for="r in rows" :key="r.key"
                 class="flex items-center h-14 px-4 border-b border-gray-100 hover:bg-gray-50">
                 <button class="flex-1 min-w-0 flex items-center gap-3 text-left"
-                    @click="r.kind === 'folder' ? $emit('open', r.item.id) : $emit('download', r.item)">
+                    :class="r.kind === 'file' && !canPreview(r.item) ? 'cursor-default' : ''" @click="onRowClick(r)">
                     <AppIcon :name="r.kind" class="w-9 h-9 shrink-0"
                         :class="r.kind === 'folder' ? 'text-primary' : 'text-gray-400'" />
                     <span class="min-w-0">
                         <span class="block truncate" :class="r.kind === 'folder' ? 'font-medium' : ''">{{ r.item.name
-                        }}</span>
+                            }}</span>
                         <span v-if="showOwner && r.item.owner_username" class="block truncate text-xs text-gray-500"
                             :title="r.item.owner_email">
                             Shared by {{ r.item.owner_username }} · {{ r.item.owner_email }}
+                        </span>
+                        <span v-else-if="r.item.shared_count > 0" class="flex items-center gap-1 text-xs text-gray-500"
+                            :title="`Shared with ${r.item.shared_with}`">
+                            <AppIcon name="people" class="w-3.5 h-3.5 shrink-0" />
+                            <span class="truncate">Shared with {{ r.item.shared_with }}</span>
                         </span>
                     </span>
                 </button>
@@ -70,7 +75,6 @@
                                 <AppIcon name="delete" class="w-5 h-5" />
                                 Delete
                             </button>
-
                         </template>
                     </div>
                 </div>
@@ -89,7 +93,7 @@ const props = defineProps({
     emptyHint: { type: String, default: 'Upload files or create a folder to get started' },
 })
 
-const emit = defineEmits(['open', 'download', 'share', 'rename', 'move', 'remove'])
+const emit = defineEmits(['open', 'download', 'preview', 'share', 'rename', 'move', 'remove'])
 
 const root = ref(null)
 const openKey = ref(null)
@@ -102,6 +106,15 @@ const rows = computed(() => [
 
 function hasMenu(r) {
     return r.kind === 'file' || r.item.owner_id === props.meId
+}
+
+function canPreview(item) {
+    return /^(image|video)\//.test(item.mime || '')
+}
+
+function onRowClick(r) {
+    if (r.kind === 'folder') emit('open', r.item.id)
+    else if (canPreview(r.item)) emit('preview', r.item)
 }
 
 function pick(action, r) {

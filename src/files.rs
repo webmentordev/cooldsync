@@ -36,6 +36,10 @@ pub struct File {
     pub name: String,
     pub size: i64,
     pub mime: String,
+    #[sqlx(default)]
+    pub shared_count: i64,
+    #[sqlx(default)]
+    pub shared_with: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }

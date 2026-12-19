@@ -174,13 +174,15 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 - ✔️ User's & admin creds update using CLI
 - ✔️ User's info, who shared the file
 - ✔️ Add files moving in folders
+- ✔️ Images & Videos preview in the panel
+- ✔️ Show shared file status to the user who shared
 - Realtime notifications
 - Download & keep the file direct from the URL
 - Add Github actions build
-- Images & Videos preview in the panel
-- Show shared file status to the user who shared
+- Drag & Drop Uploads
 
 ```
+Just for me to remember
 docker build -t ahmertahir/cooldsync:0.1.3 -t ahmertahir/cooldsync:latest .
 docker push ahmertahir/cooldsync:0.1.3
 docker push ahmertahir/cooldsync:latest

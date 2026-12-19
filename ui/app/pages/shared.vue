@@ -9,7 +9,10 @@
         <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id" show-owner
             empty-title="Nothing shared with you yet"
             empty-hint="Files and folders other people share with you will show up here"
-            @open="(id) => navigateTo({ path: '/', query: { folder: id } })" @download="onDownload" />
+            @open="(id) => navigateTo({ path: '/', query: { folder: id } })" @download="onDownload"
+            @preview="(item) => (previewTarget = item)" />
+
+        <PreviewModal v-if="previewTarget" :item="previewTarget" @close="previewTarget = null" @download="onDownload" />
     </div>
 </template>
 
@@ -22,6 +25,7 @@ const { me } = useMe()
 
 const data = ref({ folders: [], files: [] })
 const error = ref('')
+const previewTarget = ref(null)
 
 async function onDownload(file) {
     error.value = ''

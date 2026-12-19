@@ -62,12 +62,14 @@
 
         <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id"
             :empty-hint="isOwner ? 'Upload files or create a folder to get started' : 'This folder is empty'"
-            @open="open" @download="onDownload" @share="(kind, item) => (shareTarget = { kind, item })" @rename="rename"
+            @open="open" @download="onDownload" @preview="(item) => (previewTarget = item)"
+            @share="(kind, item) => (shareTarget = { kind, item })" @rename="rename"
             @move="(kind, item) => (moveTarget = { kind, item })" @remove="remove" />
 
-        <ShareModal v-if="shareTarget" :kind="shareTarget.kind" :item="shareTarget.item" @close="shareTarget = null" />
+        <ShareModal v-if="shareTarget" :kind="shareTarget.kind" :item="shareTarget.item" @close="onShareClose" />
         <MoveModal v-if="moveTarget" :kind="moveTarget.kind" :item="moveTarget.item" @close="moveTarget = null"
             @moved="onMoved" />
+        <PreviewModal v-if="previewTarget" :item="previewTarget" @close="previewTarget = null" @download="onDownload" />
     </div>
 </template>
 
@@ -85,6 +87,7 @@ const error = ref('')
 const uploads = ref([])
 const shareTarget = ref(null)
 const moveTarget = ref(null)
+const previewTarget = ref(null)
 const dropZone = ref(null)
 const newRoot = ref(null)
 const newOpen = ref(false)
@@ -114,6 +117,11 @@ async function run(fn) {
     } catch (e) {
         error.value = e?.data?.error || 'Something went wrong'
     }
+}
+
+function onShareClose() {
+    shareTarget.value = null
+    load()
 }
 
 function percent(u) {
