@@ -1,5 +1,5 @@
 <template>
-    <div ref="dropZone" class="relative min-h-full">
+    <div ref="dropZone" class="relative min-h-screen">
         <div v-if="isOverDropZone && isOwner"
             class="absolute inset-0 z-30 m-2 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-primary-light/90 font-medium text-primary">
             Drop files to upload
@@ -29,6 +29,11 @@
                         Upload files
                     </button>
                     <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
+                        @click="fetchLink">
+                        <AppIcon name="link" class="w-5 h-5 text-gray-500" />
+                        From link
+                    </button>
+                    <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
                         @click="newFolder">
                         <AppIcon name="newFolder" class="w-5 h-5 text-gray-500" />
                         New folder
@@ -42,7 +47,7 @@
         <div v-if="uploads.length" class="border-b border-gray-200 bg-gray-50">
             <div class="flex items-center px-4 py-2 text-sm text-gray-600">
                 <span class="flex-1">{{ busy ? 'Uploading' : 'Uploaded' }} {{ doneCount }} of {{ uploads.length
-                    }}</span>
+                }}</span>
                 <button v-if="!busy" class="text-primary hover:underline" @click="uploads = []">Dismiss</button>
             </div>
             <div v-for="(u, i) in uploads" :key="i" class="px-4 pb-3 flex flex-col gap-1">
@@ -56,6 +61,34 @@
                     <div class="h-full transition-all"
                         :class="u.status === 'error' ? 'bg-red-500' : u.status === 'done' ? 'bg-green-500' : 'bg-primary'"
                         :style="{ width: percent(u) + '%' }" />
+                </div>
+            </div>
+        </div>
+
+        <div v-if="downloads.length" class="border-b border-gray-200 bg-gray-50">
+            <div class="px-4 py-2 text-sm text-gray-600">Downloads from links</div>
+            <div v-for="j in downloads" :key="j.id" class="px-4 pb-3 flex flex-col gap-1">
+                <div class="flex items-center gap-3 text-sm">
+                    <div class="flex-1 min-w-0">
+                        <div class="truncate">{{ j.name }}</div>
+                        <div class="truncate text-xs text-gray-500">
+                            {{ j.source }}
+                            <span v-if="j.owner_id !== me?.id">Added by {{ j.owner_name }}</span>
+                        </div>
+                    </div>
+                    <span v-if="j.status === 'failed'" class="text-red-600">{{ j.error }}</span>
+                    <span v-else-if="j.status === 'cancelled'" class="text-gray-400">Cancelled</span>
+                    <span v-else-if="j.status === 'done'" class="text-green-600">Saved</span>
+                    <span v-else class="text-gray-500">{{ downloadLabel(j) }}</span>
+                    <button v-if="j.status === 'downloading'" class="text-primary hover:underline"
+                        @click="cancelDownload(j)">Cancel</button>
+                    <button v-else class="text-primary hover:underline" @click="dismissDownload(j)">Dismiss</button>
+                </div>
+                <div v-if="j.status === 'downloading' || j.status === 'done'"
+                    class="h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                    <div class="h-full transition-all"
+                        :class="[j.status === 'done' ? 'bg-green-500' : 'bg-primary', j.status === 'downloading' && !j.total ? 'animate-pulse' : '']"
+                        :style="{ width: downloadPercent(j) + '%' }" />
                 </div>
             </div>
         </div>
@@ -91,6 +124,8 @@ const previewTarget = ref(null)
 const dropZone = ref(null)
 const newRoot = ref(null)
 const newOpen = ref(false)
+const downloads = ref([])
+let activeIds = new Set()
 
 onClickOutside(newRoot, () => (newOpen.value = false))
 
@@ -170,10 +205,92 @@ async function upload(files) {
     }
 }
 
+async function fetchLink() {
+    newOpen.value = false
+    if (!isOwner.value) return
+    const link = prompt('Link to the file')?.trim()
+    if (!link) return
+
+    error.value = ''
+    try {
+        await api('/api/downloads', {
+            method: 'POST',
+            body: { url: link, folder_id: folderId.value ?? null },
+        })
+        await refreshDownloads()
+    } catch (e) {
+        error.value = e?.data?.error || 'Could not start the download'
+    }
+}
+
+async function refreshDownloads() {
+    try {
+        const list = await api('/api/downloads')
+        const justDone = list.filter((j) => j.status === 'done' && activeIds.has(j.id))
+        activeIds = new Set(list.filter((j) => j.status === 'downloading').map((j) => j.id))
+        downloads.value = list
+        if (justDone.length) {
+            load()
+            justDone.forEach((j) => setTimeout(() => dismissDownload(j), 4000))
+        }
+    } catch {
+        // keep the last known list
+    }
+}
+
+async function cancelDownload(j) {
+    error.value = ''
+    try {
+        await api(`/api/downloads/${j.id}/cancel`, { method: 'POST' })
+    } catch (e) {
+        if ((e?.status ?? e?.statusCode) !== 409) error.value = e?.data?.error || 'Could not cancel'
+    }
+    await refreshDownloads()
+}
+
+async function dismissDownload(j) {
+    try {
+        await api(`/api/downloads/${j.id}`, { method: 'DELETE' })
+    } catch {
+        // already dismissed
+    }
+    await refreshDownloads()
+}
+
+function downloadPercent(j) {
+    if (j.status === 'done') return 100
+    if (!j.total) return 100
+    return Math.min(100, Math.floor((j.downloaded / j.total) * 100))
+}
+
+function formatBytes(n) {
+    if (n < 1024) return `${n} B`
+    const units = ['KB', 'MB', 'GB', 'TB']
+    let v = n / 1024
+    let i = 0
+    while (v >= 1024 && i < units.length - 1) {
+        v /= 1024
+        i++
+    }
+    return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`
+}
+
+function downloadLabel(j) {
+    return j.total
+        ? `${formatBytes(j.downloaded)} of ${formatBytes(j.total)}`
+        : formatBytes(j.downloaded)
+}
+
+const pollMs = computed(() => (downloads.value.some((j) => j.status === 'downloading') ? 1500 : 8000))
+useIntervalFn(refreshDownloads, pollMs, { immediate: true, immediateCallback: true })
+
 const { open: openDialog, onChange } = useFileDialog({ multiple: true, reset: true })
 onChange((list) => upload(Array.from(list ?? [])))
 
 const { isOverDropZone } = useDropZone(dropZone, {
+    dataTypes: (types) => types.includes('Files'),
+    multiple: true,
+    preventDefaultForUnhandled: true,
     onDrop: (files) => upload(files ?? []),
 })
 

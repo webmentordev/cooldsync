@@ -176,10 +176,12 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 - ✔️ Add files moving in folders
 - ✔️ Images & Videos preview in the panel
 - ✔️ Show shared file status to the user who shared
+- ✔️ Download & keep the file direct from the URL
+- ✔️ Url background download with cancel & cleanup
+- ✔️ Drag & Drop Uploads
+- Queue system for background url download
 - Realtime notifications
-- Download & keep the file direct from the URL
 - Add Github actions build
-- Drag & Drop Uploads
 
 ```
 Just for me to remember

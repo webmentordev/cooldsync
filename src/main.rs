@@ -7,6 +7,7 @@ mod extract;
 mod files;
 mod folders;
 mod public;
+mod remote;
 mod shares;
 mod tokens;
 mod users;
@@ -34,6 +35,7 @@ use tokio::net::TcpListener;
 struct AppState {
     pool: SqlitePool,
     jwt_secret: String,
+    downloads: remote::Downloads,
 }
 
 use rust_embed::RustEmbed;
@@ -64,6 +66,8 @@ async fn main() -> Result<()> {
         .await?;
 
     init(&pool).await?;
+
+    remote::clear_partials().await;
 
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -97,6 +101,7 @@ async fn main() -> Result<()> {
     let state = AppState {
         pool: pool.clone(),
         jwt_secret,
+        downloads: remote::Downloads::default(),
     };
 
     let api = Router::new()
@@ -114,6 +119,9 @@ async fn main() -> Result<()> {
             "/files",
             post(files::upload).layer(DefaultBodyLimit::disable()),
         )
+        .route("/downloads", get(remote::list).post(remote::start))
+        .route("/downloads/{id}", delete(remote::dismiss))
+        .route("/downloads/{id}/cancel", post(remote::cancel))
         .route("/files/{id}", patch(files::rename).delete(files::delete))
         .route("/files/{id}/move", patch(files::move_to))
         .route("/files/{id}/download", get(files::download))

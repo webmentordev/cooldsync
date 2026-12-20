@@ -1,6 +1,6 @@
 [package]
 name = "cooldsync"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 
 [dependencies]
@@ -21,6 +21,9 @@ mime_guess = "2"
 tokio-util = { version = "0.7", features = ["io"] }
 urlencoding = "2"
 sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls",
+] }
 
 [profile.release]
 opt-level = 3

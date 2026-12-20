@@ -22,7 +22,7 @@ use crate::{
     extract::AuthUser,
 };
 
-const STORAGE_DIR: &str = "data/files";
+pub const STORAGE_DIR: &str = "data/files";
 
 pub fn storage_path(id: &str) -> String {
     format!("{STORAGE_DIR}/{id}")
@@ -57,6 +57,47 @@ pub struct Rename {
 #[derive(Deserialize)]
 pub struct MoveReq {
     parent_id: Option<String>,
+}
+
+pub async fn finish_file(
+    state: &AppState,
+    owner_id: &str,
+    folder_id: Option<&str>,
+    id: &str,
+    name: &str,
+    mime: &str,
+    size: i64,
+) -> Result<File, ApiError> {
+    let path = storage_path(id);
+
+    let name = match unique_name(&state.pool, owner_id, folder_id, name).await {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&path).await;
+            return Err(e);
+        }
+    };
+
+    let row = sqlx::query_as::<_, File>(
+        "INSERT INTO files (id, owner_id, folder_id, name, size, mime)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
+    )
+    .bind(id)
+    .bind(owner_id)
+    .bind(folder_id)
+    .bind(&name)
+    .bind(size)
+    .bind(mime)
+    .fetch_one(&state.pool)
+    .await;
+
+    match row {
+        Ok(file) => Ok(file),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&path).await;
+            Err(e.into())
+        }
+    }
 }
 
 pub async fn save_upload(
@@ -101,34 +142,7 @@ pub async fn save_upload(
         return Err(e);
     }
 
-    let name = match unique_name(&state.pool, owner_id, folder_id, &name).await {
-        Ok(n) => n,
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&path).await;
-            return Err(e);
-        }
-    };
-
-    let row = sqlx::query_as::<_, File>(
-        "INSERT INTO files (id, owner_id, folder_id, name, size, mime)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
-    )
-    .bind(&id)
-    .bind(owner_id)
-    .bind(folder_id)
-    .bind(&name)
-    .bind(size)
-    .bind(&mime)
-    .fetch_one(&state.pool)
-    .await;
-
-    match row {
-        Ok(file) => Ok(file),
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&path).await;
-            Err(e.into())
-        }
-    }
+    finish_file(state, owner_id, folder_id, &id, &name, &mime, size).await
 }
 
 pub async fn upload(
