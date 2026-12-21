@@ -80,8 +80,8 @@
                     <span v-else-if="j.status === 'cancelled'" class="text-gray-400">Cancelled</span>
                     <span v-else-if="j.status === 'done'" class="text-green-600">Saved</span>
                     <span v-else class="text-gray-500">{{ downloadLabel(j) }}</span>
-                    <button v-if="j.status === 'downloading'" class="text-primary hover:underline"
-                        @click="cancelDownload(j)">Cancel</button>
+                    <button v-if="j.status === 'queued' || j.status === 'downloading'"
+                        class="text-primary hover:underline" @click="cancelDownload(j)">Cancel</button>
                     <button v-else class="text-primary hover:underline" @click="dismissDownload(j)">Dismiss</button>
                 </div>
                 <div v-if="j.status === 'downloading' || j.status === 'done'"
@@ -227,7 +227,7 @@ async function refreshDownloads() {
     try {
         const list = await api('/api/downloads')
         const justDone = list.filter((j) => j.status === 'done' && activeIds.has(j.id))
-        activeIds = new Set(list.filter((j) => j.status === 'downloading').map((j) => j.id))
+        activeIds = new Set(list.filter((j) => j.status === 'queued' || j.status === 'downloading').map((j) => j.id))
         downloads.value = list
         if (justDone.length) {
             load()
@@ -276,12 +276,15 @@ function formatBytes(n) {
 }
 
 function downloadLabel(j) {
+    if (j.status === 'queued') return j.queue_position ? `Queued #${j.queue_position}` : 'Queued'
     return j.total
         ? `${formatBytes(j.downloaded)} of ${formatBytes(j.total)}`
         : formatBytes(j.downloaded)
 }
 
-const pollMs = computed(() => (downloads.value.some((j) => j.status === 'downloading') ? 1500 : 8000))
+const pollMs = computed(() =>
+    downloads.value.some((j) => j.status === 'queued' || j.status === 'downloading') ? 1500 : 8000,
+)
 useIntervalFn(refreshDownloads, pollMs, { immediate: true, immediateCallback: true })
 
 const { open: openDialog, onChange } = useFileDialog({ multiple: true, reset: true })

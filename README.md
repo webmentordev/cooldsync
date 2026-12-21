@@ -30,6 +30,7 @@ Create a `.env` file in the project root:
 ```env
 JWT_SECRET=your-secret-here
 PORT=6577
+QUEUE=1
 ```
 
 Generate a `JWT_SECRET` with:
@@ -164,6 +165,7 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 |---|---|---|
 | `JWT_SECRET` | none, required | Secret used to sign session tokens |
 | `PORT` | `6577` | Port to listen on |
+| `QUEUE` | `1` | Number of download urls to process at once |
 
 ## Future changes
 
@@ -179,7 +181,7 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 - ✔️ Download & keep the file direct from the URL
 - ✔️ Url background download with cancel & cleanup
 - ✔️ Drag & Drop Uploads
-- Queue system for background url download
+- ✔️ Queue system for background url download
 - Realtime notifications
 - Add Github actions build
 

@@ -19,7 +19,7 @@ use reqwest::{
     redirect,
 };
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
+use tokio::{io::AsyncWriteExt, sync::Semaphore};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -34,13 +34,14 @@ use crate::{
 
 const PARTIAL_DIR: &str = "data/downloads";
 const MAX_REDIRECTS: usize = 5;
-const MAX_ACTIVE_PER_USER: usize = 3;
+const MAX_PENDING_PER_USER: usize = 10;
 const DEFAULT_MAX_BYTES: i64 = 10 * 1024 * 1024 * 1024;
 const KEEP_FINISHED: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Serialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Status {
+    Queued,
     Downloading,
     Done,
     Failed,
@@ -82,11 +83,20 @@ pub struct JobView {
     file_id: Option<String>,
     folder_id: Option<String>,
     created_at: i64,
+    queue_position: Option<usize>,
 }
 
 impl Job {
     fn status(&self) -> Status {
         self.state.lock().unwrap().status
+    }
+
+    fn is_active(&self) -> bool {
+        matches!(self.status(), Status::Queued | Status::Downloading)
+    }
+
+    fn set_status(&self, status: Status) {
+        self.state.lock().unwrap().status = status;
     }
 
     fn name(&self) -> String {
@@ -121,45 +131,75 @@ impl Job {
             file_id: s.file_id.clone(),
             folder_id: self.folder_id.clone(),
             created_at: self.created_at,
+            queue_position: None,
         }
     }
 }
 
-#[derive(Clone, Default)]
-pub struct Downloads(Arc<Mutex<HashMap<String, Arc<Job>>>>);
+#[derive(Clone)]
+pub struct Downloads {
+    jobs: Arc<Mutex<HashMap<String, Arc<Job>>>>,
+    slots: Arc<Semaphore>,
+}
 
 impl Downloads {
+    pub fn from_env() -> Self {
+        let limit = std::env::var("QUEUE")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|n| *n >= 1)
+            .unwrap_or(1);
+        println!("Download queue: {limit} at a time");
+        Self {
+            jobs: Arc::new(Mutex::new(HashMap::new())),
+            slots: Arc::new(Semaphore::new(limit)),
+        }
+    }
+
     fn insert(&self, job: Arc<Job>) {
-        self.0.lock().unwrap().insert(job.id.clone(), job);
+        self.jobs.lock().unwrap().insert(job.id.clone(), job);
     }
 
     fn get(&self, id: &str) -> Option<Arc<Job>> {
-        self.0.lock().unwrap().get(id).cloned()
+        self.jobs.lock().unwrap().get(id).cloned()
     }
 
     fn remove(&self, id: &str) {
-        self.0.lock().unwrap().remove(id);
+        self.jobs.lock().unwrap().remove(id);
     }
 
     fn active_for(&self, owner_id: &str) -> usize {
-        self.0
+        self.jobs
             .lock()
             .unwrap()
             .values()
-            .filter(|j| j.owner_id == owner_id && j.status() == Status::Downloading)
+            .filter(|j| j.owner_id == owner_id && j.is_active())
             .count()
     }
 
     fn views(&self, visible: impl Fn(&Job) -> bool) -> Vec<JobView> {
-        let mut map = self.0.lock().unwrap();
+        let mut map = self.jobs.lock().unwrap();
         map.retain(|_, j| {
             let finished = j.state.lock().unwrap().finished;
             finished.is_none_or(|t| t.elapsed() < KEEP_FINISHED)
         });
+        let mut queued: Vec<(i64, String)> = map
+            .values()
+            .filter(|j| j.status() == Status::Queued)
+            .map(|j| (j.created_at, j.id.clone()))
+            .collect();
+        queued.sort();
+
         let mut views: Vec<JobView> = map
             .values()
             .filter(|j| visible(j))
-            .map(|j| j.view())
+            .map(|j| {
+                let mut v = j.view();
+                if v.status == Status::Queued {
+                    v.queue_position = queued.iter().position(|(_, id)| *id == j.id).map(|i| i + 1);
+                }
+                v
+            })
             .collect();
         views.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         views
@@ -189,9 +229,9 @@ pub async fn start(
     let url = Url::parse(req.url.trim()).map_err(|_| ApiError::BadRequest("Invalid link"))?;
     resolve_public(&url).await?;
 
-    if state.downloads.active_for(&user.id) >= MAX_ACTIVE_PER_USER {
+    if state.downloads.active_for(&user.id) >= MAX_PENDING_PER_USER {
         return Err(ApiError::Conflict(
-            "Too many active downloads, wait for one to finish",
+            "Too many pending downloads, wait for some to finish",
         ));
     }
 
@@ -221,7 +261,7 @@ pub async fn start(
         downloaded: AtomicI64::new(0),
         total: AtomicI64::new(-1),
         state: Mutex::new(JobState {
-            status: Status::Downloading,
+            status: Status::Queued,
             name: initial_name,
             error: None,
             file_id: None,
@@ -254,14 +294,14 @@ pub async fn cancel(
 ) -> Result<Json<JobView>, ApiError> {
     let job = visible_job(&state, &user.id, &id).await?;
 
-    if job.status() != Status::Downloading {
+    if !job.is_active() {
         return Err(ApiError::Conflict("Download already finished"));
     }
 
     job.cancel.cancel();
 
     for _ in 0..30 {
-        if job.status() != Status::Downloading {
+        if !job.is_active() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -287,7 +327,7 @@ pub async fn dismiss(
 ) -> Result<StatusCode, ApiError> {
     let job = visible_job(&state, &user.id, &id).await?;
 
-    if job.status() == Status::Downloading {
+    if job.is_active() {
         return Err(ApiError::Conflict("Cancel the download first"));
     }
 
@@ -313,6 +353,21 @@ async fn visible_job(state: &AppState, user_id: &str, id: &str) -> Result<Arc<Jo
 
 async fn run(state: AppState, job: Arc<Job>, url: Url, explicit: Option<String>) {
     let host = url.host_str().unwrap_or("unknown").to_string();
+
+    let _permit = tokio::select! {
+        p = state.downloads.slots.clone().acquire_owned() => match p {
+            Ok(p) => p,
+            Err(_) => {
+                job.finish(Status::Failed, Some("Download queue unavailable".to_string()), None);
+                return;
+            }
+        },
+        _ = job.cancel.cancelled() => {
+            job.finish(Status::Cancelled, None, None);
+            return;
+        }
+    };
+    job.set_status(Status::Downloading);
 
     match transfer(&state, &job, url, explicit).await {
         Ok(Outcome::Done(file)) => {

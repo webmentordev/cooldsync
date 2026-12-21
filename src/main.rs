@@ -101,7 +101,7 @@ async fn main() -> Result<()> {
     let state = AppState {
         pool: pool.clone(),
         jwt_secret,
-        downloads: remote::Downloads::default(),
+        downloads: remote::Downloads::from_env(),
     };
 
     let api = Router::new()
