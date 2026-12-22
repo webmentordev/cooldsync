@@ -1,66 +1,60 @@
 <template>
-    <div>
-        <div class="sticky top-0 z-20 flex items-center h-14 px-4 bg-white border-b border-gray-200">
-            <h1 class="text-lg font-semibold">API tokens</h1>
+    <div class="min-h-screen bg-bg">
+        <div class="bar">
+            <h1 class="font-medium">API tokens</h1>
         </div>
 
         <div class="max-w-2xl p-4 flex flex-col gap-6">
-            <form class="flex flex-col gap-3 p-5 rounded-xl border border-gray-200" @submit.prevent="create">
+            <form class="card flex flex-col gap-3 p-5" @submit.prevent="create">
                 <h2 class="font-medium">New token</h2>
                 <input v-model="name" type="text" placeholder="Name, for example Backup script" required
-                    class="h-10 px-4 rounded-lg border-2 border-gray-200 outline-none focus:border-primary" />
-
-                <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
-
-                <button type="submit" :disabled="loading"
-                    class="h-10 rounded-full bg-primary font-medium text-white hover:bg-primary-hover disabled:opacity-60">
+                    class="field" />
+                <p v-if="error" class="alert">{{ error }}</p>
+                <button type="submit" :disabled="loading" class="btn btn-primary self-end">
                     {{ loading ? 'Creating...' : 'Create token' }}
                 </button>
             </form>
 
-            <div v-if="created" class="p-5 rounded-xl bg-primary-light flex flex-col gap-3">
-                <p class="text-sm text-gray-700">Copy this token now. It will not be shown again.</p>
+            <div v-if="created" class="p-5 rounded-lg border border-primary/30 bg-primary-light flex flex-col gap-3">
+                <p class="text-sm">Copy this token now. It will not be shown again.</p>
                 <div class="flex gap-2">
-                    <input :value="created" readonly
-                        class="flex-1 min-w-0 h-10 px-4 rounded-lg bg-white font-mono text-sm outline-none"
+                    <input :value="created" readonly class="field flex-1 min-w-0 font-mono"
                         @focus="$event.target.select()" />
-                    <button
-                        class="px-4 h-10 rounded-full bg-primary text-sm font-medium text-white hover:bg-primary-hover"
-                        @click="copy(created)">
-                        {{ copied ? 'Copied' : 'Copy' }}
-                    </button>
+                    <button class="btn btn-primary h-9" @click="copy(created)">{{ copied ? 'Copied' : 'Copy' }}</button>
                 </div>
             </div>
 
-            <div class="rounded-xl border border-gray-200 divide-y divide-gray-100">
-                <p v-if="!tokens.length" class="p-6 text-center text-sm text-gray-500">No tokens yet</p>
+            <div class="card divide-y divide-line">
+                <p v-if="!tokens.length" class="p-6 text-center text-sm text-muted">No tokens yet</p>
                 <div v-for="t in tokens" :key="t.id" class="flex items-center gap-3 px-4 py-3">
                     <span class="flex-1 min-w-0">
-                        <span class="block font-medium truncate">{{ t.name }}</span>
-                        <span class="block text-sm text-gray-500 truncate">
+                        <span class="block text-sm font-medium truncate">{{ t.name }}</span>
+                        <span class="block font-mono text-xs text-muted truncate">
                             {{ t.token_prefix }}... &middot; last used {{ t.last_used_at ? formatDate(t.last_used_at) :
                                 'never' }}
                         </span>
                     </span>
-                    <button class="text-sm text-gray-500 hover:text-red-600" @click="revoke(t)">Revoke</button>
+                    <button class="btn btn-ghost hover:text-red-400" @click="revoke(t)">Revoke</button>
                 </div>
             </div>
 
-            <div class="flex flex-col gap-4 p-5 rounded-xl border border-gray-200">
+            <div class="card flex flex-col gap-4 p-5">
                 <h2 class="font-medium">Using a token</h2>
-                <p class="text-sm text-gray-700">
-                    Send the token in the <code class="font-mono">Authorization</code> header as a Bearer token and
-                    post the file as multipart form data in the <code class="font-mono">file</code> field.
+                <p class="text-sm text-muted">
+                    Send the token in the <code class="font-mono text-primary">Authorization</code> header as a Bearer
+                    token and post the file as multipart form data in the <code
+                        class="font-mono text-primary">file</code>
+                    field.
                 </p>
 
                 <dl class="flex flex-col gap-2 text-sm">
                     <div>
-                        <dt class="font-mono">folder</dt>
-                        <dd class="text-gray-500">The folder the file is uploaded to, for example Reports/2026.</dd>
+                        <dt class="font-mono text-primary">folder</dt>
+                        <dd class="text-muted">The folder the file is uploaded to, for example Reports/2026.</dd>
                     </div>
                     <div>
-                        <dt class="font-mono">share_with</dt>
-                        <dd class="text-gray-500">The email address of the person the file is shared with.</dd>
+                        <dt class="font-mono text-primary">share_with</dt>
+                        <dd class="text-muted">The email address of the person the file is shared with.</dd>
                     </div>
                 </dl>
 
@@ -68,10 +62,8 @@
                     <h3 class="text-sm font-medium">{{ s.label }}</h3>
                     <div class="relative">
                         <pre
-                            class="p-4 pr-20 rounded-lg bg-gray-50 font-mono text-xs text-gray-800 overflow-x-auto">{{ s.code }}</pre>
-                        <button
-                            class="absolute top-2 right-2 px-3 h-8 rounded-full bg-primary text-xs font-medium text-white hover:bg-primary-hover"
-                            @click="copyCode(s)">
+                            class="p-4 pr-20 rounded-md border border-line bg-bg font-mono text-xs overflow-x-auto">{{ s.code }}</pre>
+                        <button class="btn btn-ghost absolute top-2 right-2 h-7 text-xs" @click="copyCode(s)">
                             {{ snippetCopied && copiedLabel === s.label ? 'Copied' : 'Copy' }}
                         </button>
                     </div>
@@ -79,7 +71,7 @@
 
                 <div class="flex flex-col gap-2">
                     <h3 class="text-sm font-medium">Postman</h3>
-                    <ol class="flex flex-col gap-1 pl-5 list-decimal text-sm text-gray-700">
+                    <ol class="flex flex-col gap-1 pl-5 list-decimal text-sm text-muted">
                         <li>Create a <span class="font-mono">POST</span> request to
                             <span class="font-mono">https://YOUR_DOMAIN.COM/public/upload</span>
                         </li>

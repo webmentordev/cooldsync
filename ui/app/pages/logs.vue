@@ -1,42 +1,39 @@
 <template>
-    <div>
-        <div
-            class="sticky top-0 z-20 flex flex-wrap items-center gap-2 min-h-14 px-4 py-2 bg-white border-b border-gray-200">
-            <h1 class="flex-1 text-lg font-semibold">Activity</h1>
-            <input v-model="search" type="search" placeholder="Search user or item"
-                class="h-9 w-56 px-4 rounded-full border-2 border-gray-200 text-sm outline-none focus:border-primary" />
-            <select v-model="group"
-                class="h-9 px-3 rounded-full border-2 border-gray-200 bg-white text-sm outline-none focus:border-primary">
+    <div class="min-h-screen bg-bg">
+        <div class="bar flex-wrap py-2">
+            <h1 class="flex-1 font-medium">Activity</h1>
+            <input v-model="search" type="search" placeholder="Search user or item" class="field h-8 w-56" />
+            <select v-model="group" class="field h-8">
                 <option v-for="g in groups" :key="g.value" :value="g.value">{{ g.label }}</option>
             </select>
         </div>
 
-        <p v-if="error" class="mx-4 mt-3 px-3 py-2 rounded-lg bg-red-50 text-sm text-red-700">{{ error }}</p>
+        <p v-if="error" class="alert mx-4 mt-3">{{ error }}</p>
 
         <div v-if="!items.length && !loading" class="flex flex-col items-center gap-2 px-4 py-24 text-center">
-            <AppIcon name="history" class="w-16 h-16 text-gray-300" />
-            <p class="text-lg font-medium text-gray-700">No activity found</p>
-            <p class="text-sm text-gray-500">Try a different search or filter</p>
+            <AppIcon name="history" class="w-12 h-12 text-muted" />
+            <p class="font-medium">No activity found</p>
+            <p class="text-sm text-muted">Try a different search or filter</p>
         </div>
 
-        <div v-for="e in items" :key="e.id" class="flex items-start gap-3 px-4 py-3 border-b border-gray-100">
-            <span class="mt-1.5 w-2.5 h-2.5 shrink-0 rounded-full" :class="dot(e.action)" />
+        <div v-for="e in items" :key="e.id"
+            class="flex items-start gap-3 px-4 py-3 border-b border-line hover:bg-surface">
+            <span class="mt-1.5 w-2 h-2 shrink-0 rounded-full" :class="dot(e.action)" />
             <div class="flex-1 min-w-0">
-                <p class="text-sm">
-                    <span class="font-medium">{{ e.username }}</span>
+                <p class="text-sm text-muted">
+                    <span class="font-medium text-fg">{{ e.username }}</span>
                     {{ label(e.action) }}
-                    <span v-if="e.target" class="font-medium break-all">{{ e.target }}</span>
+                    <span v-if="e.target" class="font-medium text-fg break-all">{{ e.target }}</span>
                 </p>
-                <p v-if="e.detail" class="text-sm text-gray-500 break-words">{{ e.detail }}</p>
+                <p v-if="e.detail" class="text-sm text-muted break-words">{{ e.detail }}</p>
             </div>
-            <time class="shrink-0 text-xs text-gray-400" :title="formatDate(e.created_at)">
+            <time class="shrink-0 font-mono text-xs text-muted" :title="formatDate(e.created_at)">
                 {{ formatShort(e.created_at) }}
             </time>
         </div>
 
         <div v-if="next" class="flex justify-center p-4">
-            <button class="h-9 px-5 rounded-full bg-gray-100 text-sm hover:bg-gray-200 disabled:opacity-60"
-                :disabled="loading" @click="fetchPage(next)">
+            <button class="btn btn-ghost" :disabled="loading" @click="fetchPage(next)">
                 {{ loading ? 'Loading...' : 'Load more' }}
             </button>
         </div>

@@ -183,6 +183,7 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 - ✔️ Drag & Drop Uploads
 - ✔️ Queue system for background url download
 - ✔️ Add Github actions build
+- Promote/Demote admin
 - ❌ Realtime notifications
 
 ```
@@ -190,5 +191,18 @@ Just for me to remember
 docker build -t ahmertahir/cooldsync:0.1.3 -t ahmertahir/cooldsync:latest .
 docker push ahmertahir/cooldsync:0.1.3
 docker push ahmertahir/cooldsync:latest
-git commit -am "chore(release): v0.1.1"
+
+For everyday changes, just commit and push:
+$ git add -A
+$ git commit -m "fix: describe your change"
+$ git push
+
+That builds all targets to check nothing broke, but publishes no release. Leave the version alone.
+When you want to release what's on main, bump version in Cargo.toml (say to 0.1.1), then:
+
+$ cargo check
+$ git commit -am "chore(release): v0.1.1"
+$ git push
+$ git tag v0.1.1
+$ git push origin v0.1.1
 ```

@@ -1,10 +1,10 @@
 <template>
-    <div>
-        <div class="sticky top-0 z-20 flex items-center h-14 px-4 bg-white border-b border-gray-200">
-            <h1 class="text-lg font-semibold">Shared with you</h1>
+    <div class="min-h-screen bg-bg">
+        <div class="bar">
+            <h1 class="font-medium">Shared with you</h1>
         </div>
 
-        <p v-if="error" class="mx-4 mt-3 px-3 py-2 rounded-lg bg-red-50 text-sm text-red-700">{{ error }}</p>
+        <p v-if="error" class="alert mx-4 mt-3">{{ error }}</p>
 
         <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id" show-owner
             empty-title="Nothing shared with you yet"

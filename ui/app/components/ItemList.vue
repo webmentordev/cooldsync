@@ -1,13 +1,14 @@
 <template>
     <div ref="root">
         <div v-if="!rows.length" class="flex flex-col items-center gap-2 px-4 py-24 text-center">
-            <AppIcon name="folder" class="w-16 h-16 text-gray-300" />
-            <p class="text-lg font-medium text-gray-700">{{ emptyTitle }}</p>
-            <p class="text-sm text-gray-500">{{ emptyHint }}</p>
+            <AppIcon name="folder" class="w-12 h-12 text-muted" />
+            <p class="font-medium">{{ emptyTitle }}</p>
+            <p class="text-sm text-muted">{{ emptyHint }}</p>
         </div>
 
         <template v-else>
-            <div class="flex items-center h-10 px-4 text-sm text-gray-500 border-b border-gray-200">
+            <div
+                class="flex items-center h-9 px-4 font-mono text-xs uppercase text-muted border-b border-line bg-surface">
                 <span class="flex-1">Name</span>
                 <span class="w-28 hidden sm:block text-right">Size</span>
                 <span class="w-36 hidden md:block text-right">Modified</span>
@@ -15,19 +16,19 @@
             </div>
 
             <div v-for="r in rows" :key="r.key"
-                class="flex items-center h-14 px-4 border-b border-gray-100 hover:bg-gray-50">
-                <button class="flex-1 min-w-0 flex items-center gap-3 text-left"
+                class="flex items-center h-14 px-4 border-b border-line hover:bg-surface">
+                <button class="flex-1 min-w-0 flex items-center gap-3 text-left text-sm"
                     :class="r.kind === 'file' && !canPreview(r.item) ? 'cursor-default' : ''" @click="onRowClick(r)">
-                    <AppIcon :name="r.kind" class="w-9 h-9 shrink-0"
-                        :class="r.kind === 'folder' ? 'text-primary' : 'text-gray-400'" />
+                    <AppIcon :name="r.kind" class="w-7 h-7 shrink-0"
+                        :class="r.kind === 'folder' ? 'text-primary' : 'text-muted'" />
                     <span class="min-w-0">
                         <span class="block truncate" :class="r.kind === 'folder' ? 'font-medium' : ''">{{ r.item.name
                             }}</span>
-                        <span v-if="showOwner && r.item.owner_username" class="block truncate text-xs text-gray-500"
+                        <span v-if="showOwner && r.item.owner_username" class="block truncate text-xs text-muted"
                             :title="r.item.owner_email">
                             Shared by {{ r.item.owner_username }} · {{ r.item.owner_email }}
                         </span>
-                        <span v-else-if="r.item.shared_count > 0" class="flex items-center gap-1 text-xs text-gray-500"
+                        <span v-else-if="r.item.shared_count > 0" class="flex items-center gap-1 text-xs text-muted"
                             :title="`Shared with ${r.item.shared_with}`">
                             <AppIcon name="people" class="w-3.5 h-3.5 shrink-0" />
                             <span class="truncate">Shared with {{ r.item.shared_with }}</span>
@@ -35,44 +36,35 @@
                     </span>
                 </button>
 
-                <span class="w-28 hidden sm:block text-sm text-gray-500 text-right">{{ sizeLabel(r) }}</span>
-                <span class="w-36 hidden md:block text-sm text-gray-500 text-right">{{ ago(r.item.updated_at) }}</span>
+                <span class="w-28 hidden sm:block font-mono text-xs text-muted text-right">{{ sizeLabel(r) }}</span>
+                <span class="w-36 hidden md:block text-xs text-muted text-right">{{ ago(r.item.updated_at) }}</span>
 
                 <div class="relative w-12 flex justify-end">
-                    <button v-if="hasMenu(r)"
-                        class="w-9 h-9 rounded-full flex items-center justify-center text-gray-600 hover:bg-gray-200"
-                        aria-label="Actions" @click="openKey = openKey === r.key ? null : r.key">
-                        <AppIcon name="more" class="w-5 h-5" />
+                    <button v-if="hasMenu(r)" class="icon-btn" aria-label="Actions"
+                        @click="openKey = openKey === r.key ? null : r.key">
+                        <AppIcon name="more" class="w-4 h-4" />
                     </button>
 
-                    <div v-if="openKey === r.key"
-                        class="absolute right-0 top-full z-10 mt-1 w-48 py-1 bg-white rounded-xl shadow-lg ring-1 ring-black/5">
-                        <button v-if="r.kind === 'file'"
-                            class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
-                            @click="pick('download', r)">
-                            <AppIcon name="download" class="w-5 h-5 text-gray-500" />
+                    <div v-if="openKey === r.key" class="menu top-full">
+                        <button v-if="r.kind === 'file'" class="menu-item" @click="pick('download', r)">
+                            <AppIcon name="download" class="w-4 h-4 text-muted" />
                             Download
                         </button>
                         <template v-if="r.item.owner_id === meId">
-                            <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
-                                @click="pick('share', r)">
-                                <AppIcon name="share" class="w-5 h-5 text-gray-500" />
+                            <button class="menu-item" @click="pick('share', r)">
+                                <AppIcon name="share" class="w-4 h-4 text-muted" />
                                 Share
                             </button>
-                            <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
-                                @click="pick('rename', r)">
-                                <AppIcon name="edit" class="w-5 h-5 text-gray-500" />
+                            <button class="menu-item" @click="pick('rename', r)">
+                                <AppIcon name="edit" class="w-4 h-4 text-muted" />
                                 Rename
                             </button>
-                            <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
-                                @click="pick('move', r)">
-                                <AppIcon name="move" class="w-5 h-5 text-gray-500" />
+                            <button class="menu-item" @click="pick('move', r)">
+                                <AppIcon name="move" class="w-4 h-4 text-muted" />
                                 Move
                             </button>
-                            <button
-                                class="w-full flex items-center gap-3 px-4 py-2 text-left text-red-600 hover:bg-red-50"
-                                @click="pick('remove', r)">
-                                <AppIcon name="delete" class="w-5 h-5" />
+                            <button class="menu-item text-red-400" @click="pick('remove', r)">
+                                <AppIcon name="delete" class="w-4 h-4" />
                                 Delete
                             </button>
                         </template>

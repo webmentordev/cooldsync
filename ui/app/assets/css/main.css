@@ -1,7 +1,65 @@
 @import "tailwindcss";
 
 @theme {
-    --color-primary: #4f46e5;
-    --color-primary-hover: color-mix(in oklab, var(--color-primary), black 15%);
-    --color-primary-light: color-mix(in oklab, var(--color-primary), white 90%);
+    --color-bg: #121212;
+    --color-surface: #1c1c1c;
+    --color-raised: #242424;
+    --color-line: #2e2e2e;
+    --color-fg: #ededed;
+    --color-muted: #8f8f8f;
+    --color-primary: #3ecf8e;
+    --color-primary-hover: #00754a;
+    --color-primary-light: #10291f;
+}
+
+:root {
+    color-scheme: dark;
+}
+
+body {
+    @apply bg-bg text-fg antialiased;
+}
+
+@utility btn {
+    @apply inline-flex items-center justify-center gap-1.5 h-8 px-3 shrink-0 rounded-md border text-sm font-medium transition-colors disabled:opacity-50;
+}
+
+@utility btn-primary {
+    @apply border-primary/30 bg-[#006239] text-white hover:bg-primary-hover;
+}
+
+@utility btn-ghost {
+    @apply border-line bg-raised text-fg hover:bg-line;
+}
+
+@utility icon-btn {
+    @apply w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-muted hover:bg-raised hover:text-fg;
+}
+
+@utility field {
+    @apply h-9 px-3 rounded-md border border-line bg-bg text-sm text-fg placeholder-muted outline-none focus:border-primary;
+}
+
+@utility bar {
+    @apply sticky top-0 z-20 flex items-center gap-2 min-h-14 px-4 bg-bg/90 backdrop-blur border-b border-line;
+}
+
+@utility card {
+    @apply rounded-lg border border-line bg-surface;
+}
+
+@utility menu {
+    @apply absolute right-0 z-10 mt-1 w-48 p-1 rounded-lg border border-line bg-surface shadow-xl shadow-black/50;
+}
+
+@utility menu-item {
+    @apply w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-left text-sm hover:bg-raised;
+}
+
+@utility alert {
+    @apply px-3 py-2 rounded-md border border-red-500/30 bg-red-500/10 text-sm text-red-400;
+}
+
+@utility overlay {
+    @apply fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4;
 }

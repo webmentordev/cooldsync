@@ -1,22 +1,14 @@
 <template>
-    <div class="min-h-dvh flex items-center justify-center p-4 bg-linear-to-tr from-[#0082c9] to-[#30b6ff]">
-        <form
-            class="w-full max-w-sm p-8 flex flex-col gap-4 rounded-3xl bg-white/10 backdrop-blur-md text-white shadow-xl"
-            @submit.prevent="submit">
-            <div class="flex flex-col items-center gap-2 pb-2">
-                <AppIcon name="cloud" class="w-16 h-16" />
-                <h1 class="text-2xl font-semibold">Cooldsync</h1>
+    <div class="min-h-dvh flex items-center justify-center p-4 bg-bg">
+        <form class="card w-full max-w-sm p-8 flex flex-col gap-3 shadow-2xl shadow-primary/5" @submit.prevent="submit">
+            <div class="flex flex-col items-center gap-2 pb-4">
+                <AppIcon name="cloud" class="w-12 h-12 text-primary" />
+                <h1 class="text-xl font-semibold">Cooldsync</h1>
             </div>
-
-            <input v-model="login" type="text" placeholder="Email or username" required
-                class="h-12 px-5 rounded-full bg-white text-gray-900 placeholder-gray-500 outline-none focus:ring-4 focus:ring-white/40" />
-            <input v-model="password" type="password" placeholder="Password" required
-                class="h-12 px-5 rounded-full bg-white text-gray-900 placeholder-gray-500 outline-none focus:ring-4 focus:ring-white/40" />
-
-            <p v-if="error" class="text-sm text-center text-white bg-red-500/70 rounded-lg px-3 py-2">{{ error }}</p>
-
-            <button type="submit" :disabled="loading"
-                class="h-12 rounded-full bg-white font-medium text-primary hover:bg-gray-100 disabled:opacity-60">
+            <input v-model="login" type="text" placeholder="Email or username" required class="field h-10" />
+            <input v-model="password" type="password" placeholder="Password" required class="field h-10" />
+            <p v-if="error" class="alert">{{ error }}</p>
+            <button type="submit" :disabled="loading" class="btn btn-primary h-10">
                 {{ loading ? 'Signing in...' : 'Log in' }}
             </button>
         </form>

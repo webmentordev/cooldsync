@@ -1,35 +1,28 @@
 <template>
-    <div class="fixed inset-0 z-10 bg-black/40 flex items-center justify-center p-4" @click.self="$emit('close')">
-        <div class="w-full max-w-md bg-white rounded-xl p-6 flex flex-col gap-4">
-            <h2 class="text-lg font-semibold truncate">Share "{{ item.name }}"</h2>
+    <div class="overlay" @click.self="$emit('close')">
+        <div class="card w-full max-w-md p-5 flex flex-col gap-4">
+            <h2 class="font-medium truncate">Share "{{ item.name }}"</h2>
 
             <div class="flex gap-2">
-                <select v-model="selected" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg">
+                <select v-model="selected" class="field flex-1 min-w-0">
                     <option value="" disabled>Select a user</option>
-                    <option v-for="u in available" :key="u.id" :value="u.id">
-                        {{ u.username }} ({{ u.email }})
-                    </option>
+                    <option v-for="u in available" :key="u.id" :value="u.id">{{ u.username }} ({{ u.email }})</option>
                 </select>
-                <button :disabled="!selected"
-                    class="px-4 py-2 text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-60"
-                    @click="add">
-                    Share
-                </button>
+                <button :disabled="!selected" class="btn btn-primary h-9" @click="add">Share</button>
             </div>
 
-            <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
+            <p v-if="error" class="alert">{{ error }}</p>
 
-            <ul class="divide-y divide-gray-100">
-                <li v-if="!shared.length" class="py-2 text-sm text-gray-500">Not shared with anyone</li>
-                <li v-for="u in shared" :key="u.id" class="flex items-center py-2">
-                    <span class="flex-1 text-sm">{{ u.username }} <span class="text-gray-400">{{ u.email
+            <ul class="divide-y divide-line">
+                <li v-if="!shared.length" class="py-2 text-sm text-muted">Not shared with anyone</li>
+                <li v-for="u in shared" :key="u.id" class="flex items-center gap-2 py-2">
+                    <span class="flex-1 min-w-0 truncate text-sm">{{ u.username }} <span class="text-muted">{{ u.email
                             }}</span></span>
-                    <button class="text-sm text-gray-500 hover:text-red-600" @click="remove(u.id)">Remove</button>
+                    <button class="text-sm text-muted hover:text-red-400" @click="remove(u.id)">Remove</button>
                 </li>
             </ul>
 
-            <button class="py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200"
-                @click="$emit('close')">Close</button>
+            <button class="btn btn-ghost self-end" @click="$emit('close')">Close</button>
         </div>
     </div>
 </template>

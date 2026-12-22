@@ -1,93 +1,82 @@
 <template>
-    <div ref="dropZone" class="relative min-h-screen">
+    <div ref="dropZone" class="relative min-h-screen bg-bg">
         <div v-if="isOverDropZone && isOwner"
-            class="absolute inset-0 z-30 m-2 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-primary-light/90 font-medium text-primary">
+            class="absolute inset-0 z-30 m-2 flex items-center justify-center rounded-xl border border-dashed border-primary bg-primary-light/90 font-medium text-primary">
             Drop files to upload
         </div>
 
-        <div class="sticky top-0 z-20 flex items-center gap-2 h-14 px-4 bg-white border-b border-gray-200">
-            <button v-if="data.folder"
-                class="w-9 h-9 rounded-full flex items-center justify-center text-gray-600 hover:bg-gray-100"
-                aria-label="Back" @click="up">
-                <AppIcon name="back" class="w-5 h-5" />
+        <div class="bar">
+            <button v-if="data.folder" class="icon-btn" aria-label="Back" @click="up">
+                <AppIcon name="back" class="w-4 h-4" />
             </button>
-            <h1 class="flex-1 min-w-0 text-lg font-semibold truncate">{{ data.folder ? data.folder.name : 'All files' }}
-            </h1>
-
+            <h1 class="flex-1 min-w-0 font-medium truncate">{{ data.folder ? data.folder.name : 'All files' }}</h1>
             <div v-if="isOwner" ref="newRoot" class="relative">
-                <button
-                    class="flex items-center gap-1 h-9 pl-3 pr-4 rounded-full bg-primary text-sm font-medium text-white hover:bg-primary-hover"
-                    @click="newOpen = !newOpen">
-                    <AppIcon name="add" class="w-5 h-5" />
+                <button class="btn btn-primary" @click="newOpen = !newOpen">
+                    <AppIcon name="add" class="w-4 h-4" />
                     New
                 </button>
-                <div v-if="newOpen"
-                    class="absolute right-0 mt-2 w-52 py-1 bg-white rounded-xl shadow-lg ring-1 ring-black/5">
-                    <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
-                        @click="chooseUpload">
-                        <AppIcon name="upload" class="w-5 h-5 text-gray-500" />
+                <div v-if="newOpen" class="menu">
+                    <button class="menu-item" @click="chooseUpload">
+                        <AppIcon name="upload" class="w-4 h-4 text-muted" />
                         Upload files
                     </button>
-                    <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
-                        @click="fetchLink">
-                        <AppIcon name="link" class="w-5 h-5 text-gray-500" />
+                    <button class="menu-item" @click="fetchLink">
+                        <AppIcon name="link" class="w-4 h-4 text-muted" />
                         From link
                     </button>
-                    <button class="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-gray-100"
-                        @click="newFolder">
-                        <AppIcon name="newFolder" class="w-5 h-5 text-gray-500" />
+                    <button class="menu-item" @click="newFolder">
+                        <AppIcon name="newFolder" class="w-4 h-4 text-muted" />
                         New folder
                     </button>
                 </div>
             </div>
         </div>
 
-        <p v-if="error" class="mx-4 mt-3 px-3 py-2 rounded-lg bg-red-50 text-sm text-red-700">{{ error }}</p>
+        <p v-if="error" class="alert mx-4 mt-3">{{ error }}</p>
 
-        <div v-if="uploads.length" class="border-b border-gray-200 bg-gray-50">
-            <div class="flex items-center px-4 py-2 text-sm text-gray-600">
+        <div v-if="uploads.length" class="card m-4">
+            <div class="flex items-center px-4 py-2 text-sm text-muted">
                 <span class="flex-1">{{ busy ? 'Uploading' : 'Uploaded' }} {{ doneCount }} of {{ uploads.length
                 }}</span>
                 <button v-if="!busy" class="text-primary hover:underline" @click="uploads = []">Dismiss</button>
             </div>
-            <div v-for="(u, i) in uploads" :key="i" class="px-4 pb-3 flex flex-col gap-1">
+            <div v-for="(u, i) in uploads" :key="i" class="px-4 pb-3 flex flex-col gap-1.5">
                 <div class="flex items-center gap-3 text-sm">
                     <span class="flex-1 truncate">{{ u.name }}</span>
-                    <span v-if="u.status === 'error'" class="text-red-600">{{ u.message }}</span>
-                    <span v-else-if="u.status === 'waiting'" class="text-gray-400">Waiting</span>
-                    <span v-else class="text-gray-500">{{ percent(u) }}%</span>
+                    <span v-if="u.status === 'error'" class="text-red-400">{{ u.message }}</span>
+                    <span v-else-if="u.status === 'waiting'" class="text-muted">Waiting</span>
+                    <span v-else class="font-mono text-xs text-muted">{{ percent(u) }}%</span>
                 </div>
-                <div class="h-1.5 bg-gray-200 rounded-full overflow-hidden">
-                    <div class="h-full transition-all"
-                        :class="u.status === 'error' ? 'bg-red-500' : u.status === 'done' ? 'bg-green-500' : 'bg-primary'"
+                <div class="h-1 bg-line rounded-full overflow-hidden">
+                    <div class="h-full transition-all" :class="u.status === 'error' ? 'bg-red-500' : 'bg-primary'"
                         :style="{ width: percent(u) + '%' }" />
                 </div>
             </div>
         </div>
 
-        <div v-if="downloads.length" class="border-b border-gray-200 bg-gray-50">
-            <div class="px-4 py-2 text-sm text-gray-600">Downloads from links</div>
-            <div v-for="j in downloads" :key="j.id" class="px-4 pb-3 flex flex-col gap-1">
+        <div v-if="downloads.length" class="card m-4">
+            <div class="px-4 py-2 text-sm text-muted">Downloads from links</div>
+            <div v-for="j in downloads" :key="j.id" class="px-4 pb-3 flex flex-col gap-1.5">
                 <div class="flex items-center gap-3 text-sm">
                     <div class="flex-1 min-w-0">
                         <div class="truncate">{{ j.name }}</div>
-                        <div class="truncate text-xs text-gray-500">
+                        <div class="truncate text-xs text-muted">
                             {{ j.source }}
                             <span v-if="j.owner_id !== me?.id">Added by {{ j.owner_name }}</span>
                         </div>
                     </div>
-                    <span v-if="j.status === 'failed'" class="text-red-600">{{ j.error }}</span>
-                    <span v-else-if="j.status === 'cancelled'" class="text-gray-400">Cancelled</span>
-                    <span v-else-if="j.status === 'done'" class="text-green-600">Saved</span>
-                    <span v-else class="text-gray-500">{{ downloadLabel(j) }}</span>
+                    <span v-if="j.status === 'failed'" class="text-red-400">{{ j.error }}</span>
+                    <span v-else-if="j.status === 'cancelled'" class="text-muted">Cancelled</span>
+                    <span v-else-if="j.status === 'done'" class="text-primary">Saved</span>
+                    <span v-else class="text-muted">{{ downloadLabel(j) }}</span>
                     <button v-if="j.status === 'queued' || j.status === 'downloading'"
                         class="text-primary hover:underline" @click="cancelDownload(j)">Cancel</button>
                     <button v-else class="text-primary hover:underline" @click="dismissDownload(j)">Dismiss</button>
                 </div>
                 <div v-if="j.status === 'downloading' || j.status === 'done'"
-                    class="h-1.5 bg-gray-200 rounded-full overflow-hidden">
-                    <div class="h-full transition-all"
-                        :class="[j.status === 'done' ? 'bg-green-500' : 'bg-primary', j.status === 'downloading' && !j.total ? 'animate-pulse' : '']"
+                    class="h-1 bg-line rounded-full overflow-hidden">
+                    <div class="h-full bg-primary transition-all"
+                        :class="j.status === 'downloading' && !j.total ? 'animate-pulse' : ''"
                         :style="{ width: downloadPercent(j) + '%' }" />
                 </div>
             </div>
