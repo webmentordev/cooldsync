@@ -182,12 +182,13 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 - ✔️ Url background download with cancel & cleanup
 - ✔️ Drag & Drop Uploads
 - ✔️ Queue system for background url download
-- Realtime notifications
-- Add Github actions build
+- ✔️ Add Github actions build
+- ❌ Realtime notifications
 
 ```
 Just for me to remember
 docker build -t ahmertahir/cooldsync:0.1.3 -t ahmertahir/cooldsync:latest .
 docker push ahmertahir/cooldsync:0.1.3
 docker push ahmertahir/cooldsync:latest
+git commit -am "chore(release): v0.1.1"
 ```
