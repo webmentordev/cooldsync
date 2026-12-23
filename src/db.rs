@@ -88,6 +88,8 @@ pub async fn init(pool: &SqlitePool) -> Result<()> {
         sqlx::query(sql).execute(&mut *tx).await?;
     }
 
+    migrate_super_admin(&mut tx).await?;
+
     tx.commit().await?;
     Ok(())
 }
@@ -116,8 +118,8 @@ pub async fn seed_admin(pool: &SqlitePool) -> Result<()> {
         .to_string();
 
     sqlx::query(
-        "
-    INSERT INTO users (id, email, username, password_hash, role) VALUES (?, ?, ?, ?, 'admin')",
+        "INSERT INTO users (id, email, username, password_hash, role, is_super_admin)
+         VALUES (?, ?, ?, ?, 'admin', 1)",
     )
     .bind(Uuid::now_v7().to_string())
     .bind("admin@admin.com")
@@ -217,6 +219,51 @@ pub async fn set_email(pool: &SqlitePool, old_email: &str, new_email: &str) -> R
                 .collect();
             tokio::fs::write("auth.txt", updated.join("\n") + "\n").await?;
         }
+    }
+
+    Ok(())
+}
+
+async fn migrate_super_admin(conn: &mut sqlx::SqliteConnection) -> Result<()> {
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'is_super_admin'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    if exists == 0 {
+        sqlx::query(
+            "ALTER TABLE users ADD COLUMN is_super_admin INTEGER NOT NULL DEFAULT 0
+             CHECK (is_super_admin IN (0, 1))",
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    let statements = [
+        "UPDATE users SET is_super_admin = 1, role = 'admin'
+         WHERE id = (SELECT id FROM users ORDER BY created_at, id LIMIT 1)
+           AND NOT EXISTS (SELECT 1 FROM users WHERE is_super_admin = 1)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS users_one_super_admin
+         ON users (is_super_admin) WHERE is_super_admin = 1",
+        "CREATE TRIGGER IF NOT EXISTS users_protect_super_admin
+         BEFORE UPDATE OF role, is_super_admin ON users
+         FOR EACH ROW
+         WHEN OLD.is_super_admin = 1 AND (NEW.role <> 'admin' OR NEW.is_super_admin <> 1)
+         BEGIN
+             SELECT RAISE(ABORT, 'super admin cannot be changed');
+         END",
+        "CREATE TRIGGER IF NOT EXISTS users_prevent_super_admin_delete
+         BEFORE DELETE ON users
+         FOR EACH ROW
+         WHEN OLD.is_super_admin = 1
+         BEGIN
+             SELECT RAISE(ABORT, 'super admin cannot be deleted');
+         END",
+    ];
+
+    for sql in statements {
+        sqlx::query(sql).execute(&mut *conn).await?;
     }
 
     Ok(())

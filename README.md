@@ -183,7 +183,7 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 - ✔️ Drag & Drop Uploads
 - ✔️ Queue system for background url download
 - ✔️ Add Github actions build
-- Promote/Demote admin
+- ✔️ Only super admin can promote or demote user to admin
 - ❌ Realtime notifications
 
 ```

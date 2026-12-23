@@ -107,6 +107,7 @@ async fn main() -> Result<()> {
     let api = Router::new()
         .route("/me", get(users::me))
         .route("/users", get(users::list).post(users::create))
+        .route("/users/{id}/role", patch(users::update_role))
         .route("/browse", get(folders::browse))
         .route("/shared", get(folders::shared))
         .route("/folders", post(folders::create))
