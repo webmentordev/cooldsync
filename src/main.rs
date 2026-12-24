@@ -89,6 +89,19 @@ async fn main() -> Result<()> {
             println!("Email updated: {old} -> {new}");
             return Ok(());
         }
+        Some(command @ ("promote" | "demote")) => {
+            let Some(email) = args.get(2) else {
+                return Err(anyhow::anyhow!("usage: {command} <email>"));
+            };
+            let role = if command == "promote" {
+                "admin"
+            } else {
+                "user"
+            };
+            set_role(&pool, email, role).await?;
+            println!("Role updated: {email} is now {role}");
+            return Ok(());
+        }
         _ => {}
     }
 

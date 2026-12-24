@@ -268,3 +268,27 @@ async fn migrate_super_admin(conn: &mut sqlx::SqliteConnection) -> Result<()> {
 
     Ok(())
 }
+
+pub async fn set_role(pool: &SqlitePool, email: &str, role: &str) -> Result<()> {
+    let email = email.trim().to_lowercase();
+
+    let is_super_admin: Option<bool> =
+        sqlx::query_scalar("SELECT is_super_admin FROM users WHERE email = ?")
+            .bind(&email)
+            .fetch_optional(pool)
+            .await?;
+
+    match is_super_admin {
+        None => return Err(anyhow!("no user found with email {email}")),
+        Some(true) => return Err(anyhow!("the super admin cannot be changed")),
+        Some(false) => {}
+    }
+
+    sqlx::query("UPDATE users SET role = ? WHERE email = ?")
+        .bind(role)
+        .bind(&email)
+        .execute(pool)
+        .await?;
+
+    Ok(())
+}

@@ -7,13 +7,14 @@ Cooldsync is an open-source, self-hosted cloud storage platform delivered as a s
 - Single binary: the web interface is embedded, so deployment is one file
 - Nested folders
 - Share files and folders with other users
-- Admin account created on first startup, with credentials saved to `auth.txt`
+- Super admin account created on first startup, with credentials saved to `auth.txt`
 - Admin-only user management
+- Super admin can promote users to admin and demote them
 - Upload progress indicator
 - SQLite with WAL mode, no external services required
 - Activity logging with 90 days cleanup
 - Public API for uploading
-- CLI to update any user's password or email
+- CLI to update any user's password or email, and to promote or demote users
 
 ## Build & Run
 
@@ -113,7 +114,7 @@ volumes:
 
 ## First Login
 
-On first startup, an admin account is created and its credentials are written to `auth.txt`:
+On first startup, a super admin account is created and its credentials are written to `auth.txt`:
 
 - Email: `admin@admin.com`
 - Username: `admin`
@@ -121,9 +122,19 @@ On first startup, an admin account is created and its credentials are written to
 
 Sign in with these, then add other users from the Users page. Delete `auth.txt` once you have saved the password somewhere safe.
 
-## Managing Credentials (CLI)
+## Roles
 
-Update any user's password or email from the command line. Both commands exit right after running, so the server does not start.
+| Role | Description |
+|---|---|
+| Super admin | The first account. Has admin access and can promote or demote other users. Cannot be demoted or deleted. |
+| Admin | Can manage users, for example by adding new ones. Cannot change roles in the web interface. |
+| User | A regular account. |
+
+There is only one super admin. When upgrading an existing installation, the oldest account becomes the super admin.
+
+## Managing Users (CLI)
+
+Update any user's password or email, or change their role, from the command line. These commands exit right after running, so the server does not start.
 
 Change a password:
 
@@ -137,11 +148,25 @@ Change an email:
 ./cooldsync set-email <old_email> <new_email>
 ```
 
+Promote a user to admin:
+
+```bash
+./cooldsync promote <email>
+```
+
+Demote an admin to user:
+
+```bash
+./cooldsync demote <email>
+```
+
 Examples:
 
 ```bash
 ./cooldsync set-password admin@admin.com MyNewStrongPass123
 ./cooldsync set-email admin@admin.com me@example.com
+./cooldsync promote user@example.com
+./cooldsync demote user@example.com
 ```
 
 Notes:
@@ -150,6 +175,8 @@ Notes:
 - Emails are trimmed and lowercased, and the new email must not already be in use.
 - When the `admin@admin.com` password is changed, `auth.txt` is updated with the new password. Changing that account's email updates the `email:` line in `auth.txt`.
 - Other users' credentials are never written to `auth.txt`.
+- `promote` and `demote` work on any account except the super admin.
+- Anyone who can run these commands against `data.db` can change accounts, so limit shell access on the server.
 - Run the command from the same directory as `data.db`.
 - Passwords passed as arguments can end up in your shell history. Clear it afterwards or prefix the command with a space if your shell supports that.
 
@@ -157,6 +184,7 @@ With Docker:
 
 ```bash
 docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass123
+docker exec cooldsync ./cooldsync promote user@example.com
 ```
 
 ## Configuration
@@ -184,6 +212,7 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 - ✔️ Queue system for background url download
 - ✔️ Add Github actions build
 - ✔️ Only super admin can promote or demote user to admin
+- ✔️ Promote & demote users using CLI
 - ❌ Realtime notifications
 
 ```
