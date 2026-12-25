@@ -8,6 +8,7 @@ mod files;
 mod folders;
 mod public;
 mod remote;
+mod s3;
 mod shares;
 mod tokens;
 mod users;
@@ -143,7 +144,12 @@ async fn main() -> Result<()> {
         .route("/shares/{kind}/{id}/{user_id}", delete(shares::remove))
         .route("/tokens", get(tokens::list).post(tokens::create))
         .route("/tokens/{id}", delete(tokens::delete))
-        .route("/logs", get(activity::list));
+        .route("/logs", get(activity::list))
+        .route(
+            "/settings/s3",
+            get(s3::show).put(s3::save).delete(s3::clear),
+        )
+        .route("/settings/s3/status", get(s3::status));
 
     let app = Router::new()
         .route("/health", get(health_check))

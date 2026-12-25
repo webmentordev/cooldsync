@@ -12,7 +12,8 @@ use crate::{
     activity,
     error::ApiError,
     extract::AuthUser,
-    files::{File, storage_path},
+    files::File,
+    s3,
 };
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -402,13 +403,13 @@ pub async fn delete(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let file_ids: Vec<String> = sqlx::query_scalar(
+    let stored: Vec<(String, String)> = sqlx::query_as(
         "WITH RECURSIVE down(id) AS (
             SELECT id FROM folders WHERE id = ?1 AND owner_id = ?2
             UNION ALL
             SELECT f.id FROM folders f JOIN down d ON f.parent_id = d.id
         )
-        SELECT id FROM files WHERE folder_id IN (SELECT id FROM down)",
+        SELECT id, storage FROM files WHERE folder_id IN (SELECT id FROM down)",
     )
     .bind(&id)
     .bind(&user.id)
@@ -423,8 +424,8 @@ pub async fn delete(
             .await?;
     let name = name.ok_or(ApiError::NotFound)?;
 
-    for file_id in file_ids {
-        let _ = tokio::fs::remove_file(storage_path(&file_id)).await;
+    for (file_id, storage) in stored {
+        s3::remove(&state.pool, &file_id, &storage).await;
     }
 
     activity::record(

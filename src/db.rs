@@ -82,6 +82,10 @@ pub async fn init(pool: &SqlitePool) -> Result<()> {
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         )",
         "CREATE INDEX IF NOT EXISTS activity_action ON activity_logs (action)",
+        "CREATE TABLE IF NOT EXISTS settings (
+            key   TEXT PRIMARY KEY NOT NULL,
+            value TEXT NOT NULL
+        )",
     ];
 
     for sql in statements {
@@ -90,7 +94,28 @@ pub async fn init(pool: &SqlitePool) -> Result<()> {
 
     migrate_super_admin(&mut tx).await?;
 
+    migrate_storage(&mut tx).await?;
+
     tx.commit().await?;
+    Ok(())
+}
+
+async fn migrate_storage(conn: &mut sqlx::SqliteConnection) -> Result<()> {
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('files') WHERE name = 'storage'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    if exists == 0 {
+        sqlx::query(
+            "ALTER TABLE files ADD COLUMN storage TEXT NOT NULL DEFAULT 'local'
+             CHECK (storage IN ('local', 's3'))",
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+
     Ok(())
 }
 

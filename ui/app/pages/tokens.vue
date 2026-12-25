@@ -44,7 +44,7 @@
                     Send the token in the <code class="font-mono text-primary">Authorization</code> header as a Bearer
                     token and post the file as multipart form data in the <code
                         class="font-mono text-primary">file</code>
-                    field.
+                    field. The optional parameters below go in the URL.
                 </p>
 
                 <dl class="flex flex-col gap-2 text-sm">
@@ -54,7 +54,11 @@
                     </div>
                     <div>
                         <dt class="font-mono text-primary">share_with</dt>
-                        <dd class="text-muted">The email address of the person the file is shared with.</dd>
+                        <dd class="text-muted">The email address or username of the person the file is shared with.</dd>
+                    </div>
+                    <div>
+                        <dt class="font-mono text-primary">s3</dt>
+                        <dd class="text-muted">Set to true to store the file in S3. S3 must be set up in Settings.</dd>
                     </div>
                 </dl>
 
@@ -75,8 +79,9 @@
                         <li>Create a <span class="font-mono">POST</span> request to
                             <span class="font-mono">https://YOUR_DOMAIN.COM/public/upload</span>
                         </li>
-                        <li>In Params, add <span class="font-mono">folder</span> and
-                            <span class="font-mono">share_with</span>
+                        <li>In Params, add <span class="font-mono">folder</span>,
+                            <span class="font-mono">share_with</span> and, for S3,
+                            <span class="font-mono">s3</span> with the value <span class="font-mono">true</span>
                         </li>
                         <li>In Authorization, choose Bearer Token and paste your token</li>
                         <li>In Body, choose form-data, add a key named <span class="font-mono">file</span>, set its
@@ -106,7 +111,7 @@ const copiedLabel = ref('')
 const snippets = [
     {
         label: 'curl',
-        code: `curl -X POST "https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com" \\
+        code: `curl -X POST "https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com&s3=true" \\
   -H "Authorization: Bearer cs_xxxxxxxx" \\
   -F "file=@report.pdf"`
     },
@@ -120,7 +125,7 @@ const snippets = [
 <script>
 document.getElementById('upload').addEventListener('submit', async (e) => {
     e.preventDefault()
-    const res = await fetch('https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com', {
+    const res = await fetch('https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com&s3=true', {
         method: 'POST',
         headers: { Authorization: 'Bearer cs_xxxxxxxx' },
         body: new FormData(e.target)

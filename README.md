@@ -13,7 +13,7 @@ Cooldsync is an open-source, self-hosted cloud storage platform delivered as a s
 - Upload progress indicator
 - SQLite with WAL mode, no external services required
 - Activity logging with 90 days cleanup
-- Public API for uploading
+- Public API with token authentication for uploading
 - CLI to update any user's password or email, and to promote or demote users
 
 ## Build & Run
@@ -187,6 +187,73 @@ docker exec cooldsync ./cooldsync set-password admin@admin.com MyNewStrongPass12
 docker exec cooldsync ./cooldsync promote user@example.com
 ```
 
+## Public API
+
+Upload files from scripts, apps, or forms using an API token.
+
+### Create a token
+
+1. Sign in as an admin and open the API tokens page.
+2. Enter a name, for example `Backup script`, and click Create token.
+3. Copy the token. It is shown only once.
+
+You can revoke a token from the same page at any time. Anything using it stops working immediately. The page also shows each token's prefix and when it was last used.
+
+### Upload a file
+
+Endpoint:
+
+```
+POST /public/upload
+```
+
+Send the token in the `Authorization` header as a Bearer token and post the file as multipart form data in the `file` field.
+
+| Parameter | Description |
+|---|---|
+| `file` | The file to upload (multipart form field) |
+| `folder` | The folder the file is uploaded to, for example `Reports/2026` |
+| `share_with` | The email address of the user the file is shared with |
+
+`folder` and `share_with` are passed as query parameters.
+
+#### curl
+
+```bash
+curl -X POST "https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com" \
+  -H "Authorization: Bearer cs_xxxxxxxx" \
+  -F "file=@report.pdf"
+```
+
+#### HTML form
+
+```html
+<form id="upload">
+    <input type="file" name="file" required>
+    <button type="submit">Upload</button>
+</form>
+
+<script>
+document.getElementById('upload').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const res = await fetch('https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer cs_xxxxxxxx' },
+        body: new FormData(e.target)
+    })
+    console.log(await res.json())
+})
+</script>
+```
+
+#### Postman
+
+1. Create a `POST` request to `https://YOUR_DOMAIN.COM/public/upload`
+2. In Params, add `folder` and `share_with`
+3. In Authorization, choose Bearer Token and paste your token
+4. In Body, choose form-data, add a key named `file`, set its type to File and select the file
+5. Click Send
+
 ## Configuration
 
 | Variable | Default | Description |
@@ -213,6 +280,8 @@ docker exec cooldsync ./cooldsync promote user@example.com
 - ✔️ Add Github actions build
 - ✔️ Only super admin can promote or demote user to admin
 - ✔️ Promote & demote users using CLI
+- ✔️ AWS S3 Support - settings in the admin panel
+- Signed Url only access
 - ❌ Realtime notifications
 
 ```
@@ -234,4 +303,18 @@ $ git commit -am "chore(release): v0.1.1"
 $ git push
 $ git tag v0.1.1
 $ git push origin v0.1.1
+```
+## Fake-S3 for testing (Run all commands then test)
+```
+$ docker rm -f fake-s3
+$ docker run -d --name fake-s3 -p 5055:5000 motoserver/moto
+$ curl -X PUT http://localhost:5055/cooldsync-test
+$ curl -i http://localhost:5055/cooldsync-test
+
+Test Credientials for the panel
+Endpoint ---->	http://localhost:5055
+Region	---->   us-east-1
+Bucket	---->   cooldsync-test
+Access key ---->	test
+Secret key ----> test
 ```

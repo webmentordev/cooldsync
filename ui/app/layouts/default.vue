@@ -60,6 +60,7 @@ const items = computed(() => {
         list.push({ to: '/users', label: 'Users', icon: 'person' })
         list.push({ to: '/tokens', label: 'API tokens', icon: 'key' })
         list.push({ to: '/logs', label: 'Activity', icon: 'history' })
+        list.push({ to: '/settings', label: 'Settings', icon: 'edit' })
     }
     return list
 })

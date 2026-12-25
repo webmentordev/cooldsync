@@ -22,8 +22,12 @@
                     <AppIcon :name="r.kind" class="w-7 h-7 shrink-0"
                         :class="r.kind === 'folder' ? 'text-primary' : 'text-muted'" />
                     <span class="min-w-0">
-                        <span class="block truncate" :class="r.kind === 'folder' ? 'font-medium' : ''">{{ r.item.name
-                            }}</span>
+                        <span class="flex items-center gap-2">
+                            <span class="truncate" :class="r.kind === 'folder' ? 'font-medium' : ''">{{ r.item.name
+                                }}</span>
+                            <span v-if="r.item.storage === 's3'"
+                                class="shrink-0 px-1.5 rounded-full border border-line bg-raised font-mono text-xs text-muted">S3</span>
+                        </span>
                         <span v-if="showOwner && r.item.owner_username" class="block truncate text-xs text-muted"
                             :title="r.item.owner_email">
                             Shared by {{ r.item.owner_username }} · {{ r.item.owner_email }}

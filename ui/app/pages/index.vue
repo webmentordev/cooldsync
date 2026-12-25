@@ -10,6 +10,11 @@
                 <AppIcon name="back" class="w-4 h-4" />
             </button>
             <h1 class="flex-1 min-w-0 font-medium truncate">{{ data.folder ? data.folder.name : 'All files' }}</h1>
+            <label v-if="isOwner && s3Ready"
+                class="flex items-center gap-2 text-sm text-muted cursor-pointer select-none">
+                <input v-model="toS3" type="checkbox" class="accent-primary" />
+                Upload to S3
+            </label>
             <div v-if="isOwner" ref="newRoot" class="relative">
                 <button class="btn btn-primary" @click="newOpen = !newOpen">
                     <AppIcon name="add" class="w-4 h-4" />
@@ -45,6 +50,8 @@
                     <span class="flex-1 truncate">{{ u.name }}</span>
                     <span v-if="u.status === 'error'" class="text-red-400">{{ u.message }}</span>
                     <span v-else-if="u.status === 'waiting'" class="text-muted">Waiting</span>
+                    <span v-else-if="u.s3 && u.status === 'uploading' && u.loaded >= u.size" class="text-muted">Saving
+                        to S3</span>
                     <span v-else class="font-mono text-xs text-muted">{{ percent(u) }}%</span>
                 </div>
                 <div class="h-1 bg-line rounded-full overflow-hidden">
@@ -115,6 +122,8 @@ const newRoot = ref(null)
 const newOpen = ref(false)
 const downloads = ref([])
 let activeIds = new Set()
+const toS3 = ref(false)
+const s3Ready = ref(false)
 
 onClickOutside(newRoot, () => (newOpen.value = false))
 
@@ -122,6 +131,15 @@ const folderId = computed(() => route.query.folder || undefined)
 const isOwner = computed(() => !data.value.folder || data.value.folder.owner_id === me.value?.id)
 const busy = computed(() => uploads.value.some((u) => u.status === 'waiting' || u.status === 'uploading'))
 const doneCount = computed(() => uploads.value.filter((u) => u.status === 'done').length)
+
+
+onMounted(async () => {
+    try {
+        s3Ready.value = (await api('/api/settings/s3/status')).configured
+    } catch {
+        s3Ready.value = false
+    }
+})
 
 async function load() {
     try {
@@ -164,19 +182,21 @@ async function upload(files) {
 
     error.value = ''
     const targetFolder = folderId.value
+    const useS3 = toS3.value
     uploads.value = files.map((f) => ({
         name: f.name,
         size: f.size,
         loaded: 0,
         status: 'waiting',
         message: '',
+        s3: useS3,
     }))
 
     for (let i = 0; i < files.length; i++) {
         const item = uploads.value[i]
         item.status = 'uploading'
         try {
-            await sendFile(files[i], targetFolder, (loaded) => (item.loaded = loaded))
+            await sendFile(files[i], targetFolder, (loaded) => (item.loaded = loaded), useS3)
             item.loaded = item.size
             item.status = 'done'
         } catch (err) {
@@ -204,7 +224,7 @@ async function fetchLink() {
     try {
         await api('/api/downloads', {
             method: 'POST',
-            body: { url: link, folder_id: folderId.value ?? null },
+            body: { url: link, folder_id: folderId.value ?? null, s3: toS3.value },
         })
         await refreshDownloads()
     } catch (e) {

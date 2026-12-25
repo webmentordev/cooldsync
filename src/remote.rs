@@ -30,6 +30,7 @@ use crate::{
     error::ApiError,
     extract::AuthUser,
     files::{File, STORAGE_DIR, finish_file, storage_path},
+    s3,
 };
 
 const PARTIAL_DIR: &str = "data/downloads";
@@ -67,6 +68,7 @@ pub struct Job {
     downloaded: AtomicI64,
     total: AtomicI64,
     state: Mutex<JobState>,
+    use_s3: bool,
 }
 
 #[derive(Serialize)]
@@ -149,7 +151,6 @@ impl Downloads {
             .and_then(|v| v.trim().parse::<usize>().ok())
             .filter(|n| *n >= 1)
             .unwrap_or(1);
-        println!("Download queue: {limit} at a time");
         Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
             slots: Arc::new(Semaphore::new(limit)),
@@ -215,6 +216,8 @@ pub struct StartDownload {
     url: String,
     folder_id: Option<String>,
     name: Option<String>,
+    #[serde(default)]
+    s3: bool,
 }
 
 pub async fn start(
@@ -224,6 +227,10 @@ pub async fn start(
 ) -> Result<(StatusCode, Json<JobView>), ApiError> {
     if let Some(folder_id) = &req.folder_id {
         require_folder_owner(&state.pool, &user.id, folder_id).await?;
+    }
+
+    if req.s3 {
+        s3::require(&state.pool).await?;
     }
 
     let url = Url::parse(req.url.trim()).map_err(|_| ApiError::BadRequest("Invalid link"))?;
@@ -267,6 +274,7 @@ pub async fn start(
             file_id: None,
             finished: None,
         }),
+        use_s3: req.s3,
     });
 
     state.downloads.insert(job.clone());
@@ -482,6 +490,7 @@ async fn transfer(
                 &name,
                 &mime,
                 size,
+                job.use_s3,
             )
             .await?;
             Ok(Outcome::Done(file))

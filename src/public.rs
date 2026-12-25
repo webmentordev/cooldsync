@@ -20,6 +20,8 @@ use crate::{
 pub struct PublicUploadQuery {
     folder: Option<String>,
     share_with: Option<String>,
+    #[serde(default)]
+    s3: bool,
 }
 
 async fn ensure_folder_path(
@@ -103,7 +105,7 @@ pub async fn upload(
         .map_err(|_| ApiError::BadRequest("Invalid upload"))?
         .ok_or(ApiError::BadRequest("No file"))?;
 
-    let file = save_upload(&state, &auth.owner_id, folder_id.as_deref(), field).await?;
+    let file = save_upload(&state, &auth.owner_id, folder_id.as_deref(), field, q.s3).await?;
 
     let mut detail = format!("via API token \"{}\"", auth.token_name);
     if let Some(path) = &folder_path {

@@ -20,6 +20,7 @@ use crate::{
     activity,
     error::ApiError,
     extract::AuthUser,
+    s3,
 };
 
 pub const STORAGE_DIR: &str = "data/files";
@@ -36,6 +37,7 @@ pub struct File {
     pub name: String,
     pub size: i64,
     pub mime: String,
+    pub storage: String,
     #[sqlx(default)]
     pub shared_count: i64,
     #[sqlx(default)]
@@ -47,6 +49,8 @@ pub struct File {
 #[derive(Deserialize)]
 pub struct UploadQuery {
     folder_id: Option<String>,
+    #[serde(default)]
+    s3: bool,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +63,7 @@ pub struct MoveReq {
     parent_id: Option<String>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn finish_file(
     state: &AppState,
     owner_id: &str,
@@ -67,37 +72,41 @@ pub async fn finish_file(
     name: &str,
     mime: &str,
     size: i64,
+    use_s3: bool,
 ) -> Result<File, ApiError> {
     let path = storage_path(id);
+    let storage = if use_s3 { "s3" } else { "local" };
 
-    let name = match unique_name(&state.pool, owner_id, folder_id, name).await {
-        Ok(n) => n,
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&path).await;
-            return Err(e);
+    let result = async {
+        if use_s3 {
+            s3::put(&state.pool, id, &path).await?;
         }
-    };
-
-    let row = sqlx::query_as::<_, File>(
-        "INSERT INTO files (id, owner_id, folder_id, name, size, mime)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
-    )
-    .bind(id)
-    .bind(owner_id)
-    .bind(folder_id)
-    .bind(&name)
-    .bind(size)
-    .bind(mime)
-    .fetch_one(&state.pool)
+        let name = unique_name(&state.pool, owner_id, folder_id, name).await?;
+        let file = sqlx::query_as::<_, File>(
+            "INSERT INTO files (id, owner_id, folder_id, name, size, mime, storage)
+             VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *",
+        )
+        .bind(id)
+        .bind(owner_id)
+        .bind(folder_id)
+        .bind(&name)
+        .bind(size)
+        .bind(mime)
+        .bind(storage)
+        .fetch_one(&state.pool)
+        .await?;
+        Ok::<_, ApiError>(file)
+    }
     .await;
 
-    match row {
-        Ok(file) => Ok(file),
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&path).await;
-            Err(e.into())
-        }
+    if result.is_err() {
+        s3::remove(&state.pool, id, storage).await;
     }
+    if use_s3 || result.is_err() {
+        let _ = tokio::fs::remove_file(&path).await;
+    }
+
+    result
 }
 
 pub async fn save_upload(
@@ -105,12 +114,18 @@ pub async fn save_upload(
     owner_id: &str,
     folder_id: Option<&str>,
     mut field: Field<'_>,
+    use_s3: bool,
 ) -> Result<File, ApiError> {
     let name = valid_name(
         field
             .file_name()
             .ok_or(ApiError::BadRequest("Missing file name"))?,
     )?;
+
+    if use_s3 {
+        s3::require(&state.pool).await?;
+    }
+
     let mime = field
         .content_type()
         .unwrap_or("application/octet-stream")
@@ -142,7 +157,7 @@ pub async fn save_upload(
         return Err(e);
     }
 
-    finish_file(state, owner_id, folder_id, &id, &name, &mime, size).await
+    finish_file(state, owner_id, folder_id, &id, &name, &mime, size, use_s3).await
 }
 
 pub async fn upload(
@@ -161,7 +176,7 @@ pub async fn upload(
         .map_err(|_| ApiError::BadRequest("Invalid upload"))?
         .ok_or(ApiError::BadRequest("No file"))?;
 
-    let file = save_upload(&state, &user.id, q.folder_id.as_deref(), field).await?;
+    let file = save_upload(&state, &user.id, q.folder_id.as_deref(), field, q.s3).await?;
 
     activity::record(
         &state.pool,
@@ -185,15 +200,20 @@ pub async fn download(
         return Err(ApiError::NotFound);
     }
 
-    let (name, mime): (String, String) =
-        sqlx::query_as("SELECT name, mime FROM files WHERE id = ?")
+    let (name, mime, storage): (String, String, String) =
+        sqlx::query_as("SELECT name, mime, storage FROM files WHERE id = ?")
             .bind(&id)
             .fetch_one(&state.pool)
             .await?;
 
-    let file = tokio::fs::File::open(storage_path(&id))
-        .await
-        .map_err(|_| ApiError::NotFound)?;
+    let body = if storage == "s3" {
+        s3::body(&state.pool, &id).await?
+    } else {
+        let file = tokio::fs::File::open(storage_path(&id))
+            .await
+            .map_err(|_| ApiError::NotFound)?;
+        Body::from_stream(ReaderStream::new(file))
+    };
 
     activity::record(
         &state.pool,
@@ -216,7 +236,7 @@ pub async fn download(
                 ),
             ),
         ],
-        Body::from_stream(ReaderStream::new(file)),
+        body,
     ))
 }
 
@@ -328,15 +348,15 @@ pub async fn delete(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let name: Option<String> =
-        sqlx::query_scalar("DELETE FROM files WHERE id = ? AND owner_id = ? RETURNING name")
+    let deleted: Option<(String, String)> =
+        sqlx::query_as("DELETE FROM files WHERE id = ? AND owner_id = ? RETURNING name, storage")
             .bind(&id)
             .bind(&user.id)
             .fetch_optional(&state.pool)
             .await?;
-    let name = name.ok_or(ApiError::NotFound)?;
+    let (name, storage) = deleted.ok_or(ApiError::NotFound)?;
 
-    let _ = tokio::fs::remove_file(storage_path(&id)).await;
+    s3::remove(&state.pool, &id, &storage).await;
 
     activity::record(
         &state.pool,
