@@ -6,6 +6,7 @@ mod error;
 mod extract;
 mod files;
 mod folders;
+mod http_logs;
 mod public;
 mod remote;
 mod s3;
@@ -21,6 +22,7 @@ use axum::{
     Json, Router,
     extract::DefaultBodyLimit,
     http::{StatusCode, Uri, header},
+    middleware,
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
 };
@@ -37,6 +39,7 @@ struct AppState {
     pool: SqlitePool,
     jwt_secret: String,
     downloads: remote::Downloads,
+    http_log: http_logs::HttpLog,
 }
 
 use rust_embed::RustEmbed;
@@ -103,6 +106,14 @@ async fn main() -> Result<()> {
             println!("Role updated: {email} is now {role}");
             return Ok(());
         }
+        Some("unblock-ip") => {
+            let Some(ip) = args.get(2) else {
+                return Err(anyhow::anyhow!("usage: unblock-ip <ip>"));
+            };
+            http_logs::unblock_cli(&pool, ip).await?;
+            println!("Unblocked {ip}, restart the server to apply");
+            return Ok(());
+        }
         _ => {}
     }
 
@@ -112,10 +123,13 @@ async fn main() -> Result<()> {
 
     seed_admin(&pool).await?;
 
+    let http_log = http_logs::HttpLog::start(pool.clone()).await?;
+
     let state = AppState {
         pool: pool.clone(),
         jwt_secret,
         downloads: remote::Downloads::from_env(),
+        http_log,
     };
 
     let api = Router::new()
@@ -149,7 +163,11 @@ async fn main() -> Result<()> {
             "/settings/s3",
             get(s3::show).put(s3::save).delete(s3::clear),
         )
-        .route("/settings/s3/status", get(s3::status));
+        .route("/settings/s3/status", get(s3::status))
+        .route("/http-logs", get(http_logs::list))
+        .route("/http-logs/stats", get(http_logs::stats))
+        .route("/ip-blocks", get(http_logs::blocks).post(http_logs::block))
+        .route("/ip-blocks/{ip}", delete(http_logs::unblock));
 
     let app = Router::new()
         .route("/health", get(health_check))
@@ -160,6 +178,10 @@ async fn main() -> Result<()> {
         )
         .nest("/api", api)
         .fallback(static_handler)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            http_logs::track,
+        ))
         .with_state(state);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
@@ -167,7 +189,11 @@ async fn main() -> Result<()> {
 
     println!("🚀 Server is running at http://0.0.0.0:{}", addr.port());
 
-    axum::serve(listerner, app).await?;
+    axum::serve(
+        listerner,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
 
     Ok(())
 }

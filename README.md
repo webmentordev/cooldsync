@@ -11,10 +11,13 @@ Cooldsync is an open-source, self-hosted cloud storage platform delivered as a s
 - Admin-only user management
 - Super admin can promote users to admin and demote them
 - Upload progress indicator
+- Optional S3 storage, configured from the admin panel
 - SQLite with WAL mode, no external services required
 - Activity logging with 90 days cleanup
+- HTTP request logs with a traffic graph and top visitors, kept for 10 days
+- Block single IP addresses or subnets from the admin panel
 - Public API with token authentication for uploading
-- CLI to update any user's password or email, and to promote or demote users
+- CLI to update any user's password or email, promote or demote users, and unblock IPs
 
 ## Build & Run
 
@@ -104,6 +107,7 @@ services:
       - "127.0.0.1:6577:6577"
     environment:
       JWT_SECRET: ${JWT_SECRET}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
     volumes:
       - cooldsync-data:/data
     restart: unless-stopped
@@ -131,6 +135,54 @@ Sign in with these, then add other users from the Users page. Delete `auth.txt` 
 | User | A regular account. |
 
 There is only one super admin. When upgrading an existing installation, the oldest account becomes the super admin.
+
+## S3 Storage
+
+By default, files are stored on local disk (in the `/data` volume with Docker). You can also store files in S3.
+
+1. Sign in as an admin and open Settings.
+2. Enter your S3 details: endpoint, region, bucket, access key, and secret key.
+3. Save the settings.
+
+Once S3 is set up, uploads through the public API can target it with the `s3=true` parameter (see Public API below).
+
+## HTTP Logs & IP Blocking
+
+Admins can open the HTTP logs page to see who is accessing the server.
+
+The page shows:
+
+- A graph of requests and unique IPs for the last 24 hours or 10 days
+- The 10 most active IP addresses
+- Each request's time, IP, user, status, method, path, duration and user agent
+- Filters by IP address and errors only
+
+Entries older than 10 days are deleted automatically. Query strings are not stored. Successful asset, health check, download status and log page requests are not logged.
+
+### Blocking
+
+Enter a single address (`203.0.113.7`) or a subnet (`203.0.113.0/24`). Blocked addresses receive `403 Forbidden` on every request.
+
+- The widest allowed ranges are `/16` for IPv4 and `/48` for IPv6.
+- You cannot block your own address.
+- Mobile and office networks can share one address, so a block may affect several people.
+
+If you are locked out, remove the block from the command line, using the address or subnet exactly as it was listed, then restart the server:
+
+```bash
+./cooldsync unblock-ip 203.0.113.0/24
+```
+
+With Docker:
+
+```bash
+docker exec cooldsync ./cooldsync unblock-ip 203.0.113.0/24
+docker restart cooldsync
+```
+
+### Behind a reverse proxy
+
+Set `TRUST_PROXY=1` and make sure your proxy sends the `X-Forwarded-For` header. Without this, every visitor shows the proxy's address. Only enable it when Cooldsync is reachable solely through the proxy, otherwise visitors can fake their IP. Only one proxy hop is supported.
 
 ## Managing Users (CLI)
 
@@ -213,14 +265,15 @@ Send the token in the `Authorization` header as a Bearer token and post the file
 |---|---|
 | `file` | The file to upload (multipart form field) |
 | `folder` | The folder the file is uploaded to, for example `Reports/2026` |
-| `share_with` | The email address of the user the file is shared with |
+| `share_with` | The email address or username of the user the file is shared with |
+| `s3` | Set to `true` to store the file in S3. S3 must be set up in Settings |
 
-`folder` and `share_with` are passed as query parameters.
+`folder`, `share_with`, and `s3` are optional and passed as query parameters.
 
 #### curl
 
 ```bash
-curl -X POST "https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com" \
+curl -X POST "https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com&s3=true" \
   -H "Authorization: Bearer cs_xxxxxxxx" \
   -F "file=@report.pdf"
 ```
@@ -236,7 +289,7 @@ curl -X POST "https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_wi
 <script>
 document.getElementById('upload').addEventListener('submit', async (e) => {
     e.preventDefault()
-    const res = await fetch('https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com', {
+    const res = await fetch('https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com&s3=true', {
         method: 'POST',
         headers: { Authorization: 'Bearer cs_xxxxxxxx' },
         body: new FormData(e.target)
@@ -249,7 +302,7 @@ document.getElementById('upload').addEventListener('submit', async (e) => {
 #### Postman
 
 1. Create a `POST` request to `https://YOUR_DOMAIN.COM/public/upload`
-2. In Params, add `folder` and `share_with`
+2. In Params, add `folder`, `share_with` and, for S3, `s3` with the value `true`
 3. In Authorization, choose Bearer Token and paste your token
 4. In Body, choose form-data, add a key named `file`, set its type to File and select the file
 5. Click Send
@@ -261,6 +314,7 @@ document.getElementById('upload').addEventListener('submit', async (e) => {
 | `JWT_SECRET` | none, required | Secret used to sign session tokens |
 | `PORT` | `6577` | Port to listen on |
 | `QUEUE` | `1` | Number of download urls to process at once |
+| `TRUST_PROXY` | off | Set to `1` to read the visitor's IP from `X-Forwarded-For`, only behind a reverse proxy |
 
 ## Future changes
 
@@ -281,6 +335,8 @@ document.getElementById('upload').addEventListener('submit', async (e) => {
 - ✔️ Only super admin can promote or demote user to admin
 - ✔️ Promote & demote users using CLI
 - ✔️ AWS S3 Support - settings in the admin panel
+- ✔️ Add IP address & subnet  Blocking
+- ✔️ HTTP requests logging in dashboard (10 days retention)
 - Signed Url only access
 - ❌ Realtime notifications
 
@@ -312,9 +368,9 @@ $ curl -X PUT http://localhost:5055/cooldsync-test
 $ curl -i http://localhost:5055/cooldsync-test
 
 Test Credientials for the panel
-Endpoint ---->	http://localhost:5055
-Region	---->   us-east-1
-Bucket	---->   cooldsync-test
-Access key ---->	test
+Endpoint ----> http://localhost:5055
+Region ----> us-east-1
+Bucket ---->  cooldsync-test
+Access key ----> test
 Secret key ----> test
 ```
