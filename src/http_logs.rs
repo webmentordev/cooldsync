@@ -263,7 +263,11 @@ pub async fn track(
     let started = Instant::now();
     let ip = state.http_log.client_ip(req.headers(), peer);
     let method = req.method().clone();
-    let path: String = req.uri().path().chars().take(500).collect();
+    let path: String = if req.uri().path().starts_with("/s/") {
+        "/s/[hidden]".to_string()
+    } else {
+        req.uri().path().chars().take(500).collect()
+    };
     let user_agent = header_text(req.headers(), header::USER_AGENT);
     let referer = header_text(req.headers(), header::REFERER)
         .map(|r| r.split(['?', '#']).next().unwrap_or_default().to_string());

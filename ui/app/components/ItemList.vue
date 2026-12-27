@@ -24,7 +24,7 @@
                     <span class="min-w-0">
                         <span class="flex items-center gap-2">
                             <span class="truncate" :class="r.kind === 'folder' ? 'font-medium' : ''">{{ r.item.name
-                                }}</span>
+                            }}</span>
                             <span v-if="r.item.storage === 's3'"
                                 class="shrink-0 px-1.5 rounded-full border border-line bg-raised font-mono text-xs text-muted">S3</span>
                         </span>
@@ -55,6 +55,10 @@
                             Download
                         </button>
                         <template v-if="r.item.owner_id === meId">
+                            <button v-if="r.kind === 'file'" class="menu-item" @click="pick('link', r)">
+                                <AppIcon name="link" class="w-4 h-4 text-muted" />
+                                Get link
+                            </button>
                             <button class="menu-item" @click="pick('share', r)">
                                 <AppIcon name="share" class="w-4 h-4 text-muted" />
                                 Share
@@ -89,7 +93,7 @@ const props = defineProps({
     emptyHint: { type: String, default: 'Upload files or create a folder to get started' },
 })
 
-const emit = defineEmits(['open', 'download', 'preview', 'share', 'rename', 'move', 'remove'])
+const emit = defineEmits(['open', 'download', 'preview', 'share', 'rename', 'move', 'remove', 'link'])
 
 const root = ref(null)
 const openKey = ref(null)

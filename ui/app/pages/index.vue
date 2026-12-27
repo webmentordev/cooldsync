@@ -90,6 +90,7 @@
         </div>
 
         <ItemList :folders="data.folders" :files="data.files" :me-id="me?.id"
+            @link="(kind, item) => (linkTarget = item)"
             :empty-hint="isOwner ? 'Upload files or create a folder to get started' : 'This folder is empty'"
             @open="open" @download="onDownload" @preview="(item) => (previewTarget = item)"
             @share="(kind, item) => (shareTarget = { kind, item })" @rename="rename"
@@ -98,7 +99,10 @@
         <ShareModal v-if="shareTarget" :kind="shareTarget.kind" :item="shareTarget.item" @close="onShareClose" />
         <MoveModal v-if="moveTarget" :kind="moveTarget.kind" :item="moveTarget.item" @close="moveTarget = null"
             @moved="onMoved" />
-        <PreviewModal v-if="previewTarget" :item="previewTarget" @close="previewTarget = null" @download="onDownload" />
+        <PreviewModal v-if="previewTarget" :item="previewTarget"
+            @link="(item) => { previewTarget = null; linkTarget = item }" @close="previewTarget = null"
+            @download="onDownload" />
+        <LinkModal v-if="linkTarget" :item="linkTarget" @close="linkTarget = null" />
     </div>
 </template>
 
@@ -124,6 +128,7 @@ const downloads = ref([])
 let activeIds = new Set()
 const toS3 = ref(false)
 const s3Ready = ref(false)
+const linkTarget = ref(null)
 
 onClickOutside(newRoot, () => (newOpen.value = false))
 

@@ -7,6 +7,7 @@ mod extract;
 mod files;
 mod folders;
 mod http_logs;
+mod links;
 mod public;
 mod remote;
 mod s3;
@@ -70,6 +71,8 @@ async fn main() -> Result<()> {
         .await?;
 
     init(&pool).await?;
+
+    links::init(&pool).await?;
 
     remote::clear_partials().await;
 
@@ -167,11 +170,14 @@ async fn main() -> Result<()> {
         .route("/http-logs", get(http_logs::list))
         .route("/http-logs/stats", get(http_logs::stats))
         .route("/ip-blocks", get(http_logs::blocks).post(http_logs::block))
-        .route("/ip-blocks/{ip}", delete(http_logs::unblock));
+        .route("/ip-blocks/{ip}", delete(http_logs::unblock))
+        .route("/files/{id}/links", get(links::list).post(links::create))
+        .route("/files/{id}/links/{link_id}", delete(links::delete));
 
     let app = Router::new()
         .route("/health", get(health_check))
         .route("/auth/login", post(login))
+        .route("/s/{token}", get(links::open))
         .route(
             "/public/upload",
             post(public::upload).layer(DefaultBodyLimit::disable()),

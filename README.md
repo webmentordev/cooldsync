@@ -337,6 +337,7 @@ document.getElementById('upload').addEventListener('submit', async (e) => {
 - ✔️ AWS S3 Support - settings in the admin panel
 - ✔️ Add IP address & subnet  Blocking
 - ✔️ HTTP requests logging in dashboard (10 days retention)
+- ✔️ Public share links (7 days or never expiring)
 - Signed Url only access
 - ❌ Realtime notifications
 

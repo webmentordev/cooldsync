@@ -2,6 +2,11 @@
     <div class="fixed inset-0 z-40 bg-black/85 flex flex-col" @click.self="$emit('close')">
         <div class="flex items-center gap-2 h-14 px-4 text-white">
             <span class="flex-1 min-w-0 truncate font-medium">{{ item.name }}</span>
+            <button v-if="item.owner_id === me?.id"
+                class="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/20" aria-label="Get link"
+                @click="$emit('link', item)">
+                <AppIcon name="link" class="w-5 h-5" />
+            </button>
             <button class="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/20"
                 aria-label="Download" @click="$emit('download', item)">
                 <AppIcon name="download" class="w-5 h-5" />
@@ -26,13 +31,14 @@ const props = defineProps({
     item: { type: Object, required: true },
 })
 
-const emit = defineEmits(['close', 'download'])
+const emit = defineEmits(['close', 'download', 'link'])
 
 const api = useApi()
 
 const url = ref('')
 const error = ref('')
 const isImage = computed(() => (props.item.mime || '').startsWith('image/'))
+const { me } = useMe()
 
 onKeyStroke('Escape', () => emit('close'))
 
