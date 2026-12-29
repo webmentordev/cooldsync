@@ -7,6 +7,7 @@ mod extract;
 mod files;
 mod folders;
 mod http_logs;
+mod images;
 mod links;
 mod public;
 mod remote;

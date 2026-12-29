@@ -27,6 +27,14 @@ reqwest = { version = "0.12", default-features = false, features = [
 object_store = { version = "0.12", default-features = false, features = [
     "aws",
 ] }
+image = { version = "0.25", default-features = false, features = [
+    "jpeg",
+    "png",
+    "webp",
+    "bmp",
+    "tiff",
+] }
+webp = { version = "0.3", default-features = false }
 
 [profile.release]
 opt-level = 3

@@ -2,13 +2,14 @@ export const useUpload = () => {
     const config = useRuntimeConfig()
     const { token, logout } = useAuth()
 
-    return (file, folderId, onProgress, useS3 = false) =>
+    return (file, folderId, onProgress, useS3 = false, optimize = false) =>
         new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest()
             const params = new URLSearchParams()
             if (folderId) params.set('folder_id', folderId)
             if (useS3) params.set('s3', 'true')
-
+            if (optimize) params.set('optimize', 'true')
+                
             xhr.open('POST', `${config.public.apiBase}/api/files?${params}`)
             xhr.setRequestHeader('Authorization', `Bearer ${token.value}`)
 

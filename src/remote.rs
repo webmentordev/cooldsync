@@ -69,6 +69,7 @@ pub struct Job {
     total: AtomicI64,
     state: Mutex<JobState>,
     use_s3: bool,
+    optimize: bool,
 }
 
 #[derive(Serialize)]
@@ -218,6 +219,8 @@ pub struct StartDownload {
     name: Option<String>,
     #[serde(default)]
     s3: bool,
+    #[serde(default)]
+    optimize: bool,
 }
 
 pub async fn start(
@@ -275,6 +278,7 @@ pub async fn start(
             finished: None,
         }),
         use_s3: req.s3,
+        optimize: req.optimize,
     });
 
     state.downloads.insert(job.clone());
@@ -491,6 +495,7 @@ async fn transfer(
                 &mime,
                 size,
                 job.use_s3,
+                job.optimize,
             )
             .await?;
             Ok(Outcome::Done(file))

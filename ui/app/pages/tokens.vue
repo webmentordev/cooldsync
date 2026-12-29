@@ -60,6 +60,11 @@
                         <dt class="font-mono text-primary">s3</dt>
                         <dd class="text-muted">Set to true to store the file in S3. S3 must be set up in Settings.</dd>
                     </div>
+                    <div>
+                        <dt class="font-mono text-primary">optimize</dt>
+                        <dd class="text-muted">Set to true to convert images to a smaller WebP. The file name changes to
+                            .webp and the original is not kept. Other files are stored unchanged.</dd>
+                    </div>
                 </dl>
 
                 <div v-for="s in snippets" :key="s.label" class="flex flex-col gap-2">
@@ -80,8 +85,9 @@
                             <span class="font-mono">https://YOUR_DOMAIN.COM/public/upload</span>
                         </li>
                         <li>In Params, add <span class="font-mono">folder</span>,
-                            <span class="font-mono">share_with</span> and, for S3,
-                            <span class="font-mono">s3</span> with the value <span class="font-mono">true</span>
+                            <span class="font-mono">share_with</span> and, if needed,
+                            <span class="font-mono">s3</span> and <span class="font-mono">optimize</span> with the value
+                            <span class="font-mono">true</span>
                         </li>
                         <li>In Authorization, choose Bearer Token and paste your token</li>
                         <li>In Body, choose form-data, add a key named <span class="font-mono">file</span>, set its
@@ -111,9 +117,9 @@ const copiedLabel = ref('')
 const snippets = [
     {
         label: 'curl',
-        code: `curl -X POST "https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com&s3=true" \\
+        code: `curl -X POST "https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com&s3=true&optimize=true" \\
   -H "Authorization: Bearer cs_xxxxxxxx" \\
-  -F "file=@report.pdf"`
+  -F "file=@photo.jpg"`
     },
     {
         label: 'HTML form',
@@ -125,7 +131,7 @@ const snippets = [
 <script>
 document.getElementById('upload').addEventListener('submit', async (e) => {
     e.preventDefault()
-    const res = await fetch('https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com&s3=true', {
+    const res = await fetch('https://YOUR_DOMAIN.COM/public/upload?folder=Reports/2026&share_with=bob@example.com&s3=true&optimize=true', {
         method: 'POST',
         headers: { Authorization: 'Bearer cs_xxxxxxxx' },
         body: new FormData(e.target)

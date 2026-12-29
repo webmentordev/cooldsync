@@ -10,6 +10,10 @@
                 <AppIcon name="back" class="w-4 h-4" />
             </button>
             <h1 class="flex-1 min-w-0 font-medium truncate">{{ data.folder ? data.folder.name : 'All files' }}</h1>
+            <label v-if="isOwner" class="flex items-center gap-2 text-sm text-muted cursor-pointer select-none">
+                <input v-model="optimize" type="checkbox" class="accent-primary" />
+                Optimize images
+            </label>
             <label v-if="isOwner && s3Ready"
                 class="flex items-center gap-2 text-sm text-muted cursor-pointer select-none">
                 <input v-model="toS3" type="checkbox" class="accent-primary" />
@@ -127,6 +131,7 @@ const newOpen = ref(false)
 const downloads = ref([])
 let activeIds = new Set()
 const toS3 = ref(false)
+const optimize = ref(false)
 const s3Ready = ref(false)
 const linkTarget = ref(null)
 
@@ -188,6 +193,7 @@ async function upload(files) {
     error.value = ''
     const targetFolder = folderId.value
     const useS3 = toS3.value
+    const useOptimize = optimize.value
     uploads.value = files.map((f) => ({
         name: f.name,
         size: f.size,
@@ -201,7 +207,7 @@ async function upload(files) {
         const item = uploads.value[i]
         item.status = 'uploading'
         try {
-            await sendFile(files[i], targetFolder, (loaded) => (item.loaded = loaded), useS3)
+            await sendFile(files[i], targetFolder, (loaded) => (item.loaded = loaded), useS3, useOptimize)
             item.loaded = item.size
             item.status = 'done'
         } catch (err) {
@@ -229,7 +235,7 @@ async function fetchLink() {
     try {
         await api('/api/downloads', {
             method: 'POST',
-            body: { url: link, folder_id: folderId.value ?? null, s3: toS3.value },
+            body: { url: link, folder_id: folderId.value ?? null, s3: toS3.value, optimize: optimize.value },
         })
         await refreshDownloads()
     } catch (e) {

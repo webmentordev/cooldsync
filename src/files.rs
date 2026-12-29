@@ -20,7 +20,7 @@ use crate::{
     activity,
     error::ApiError,
     extract::AuthUser,
-    s3,
+    images, s3,
 };
 
 pub const STORAGE_DIR: &str = "data/files";
@@ -51,6 +51,8 @@ pub struct UploadQuery {
     folder_id: Option<String>,
     #[serde(default)]
     s3: bool,
+    #[serde(default)]
+    optimize: bool,
 }
 
 #[derive(Deserialize)]
@@ -73,15 +75,26 @@ pub async fn finish_file(
     mime: &str,
     size: i64,
     use_s3: bool,
+    optimize: bool,
 ) -> Result<File, ApiError> {
     let path = storage_path(id);
     let storage = if use_s3 { "s3" } else { "local" };
+
+    let optimized = if optimize {
+        images::optimize(&path, name).await
+    } else {
+        None
+    };
+    let (name, mime, size) = match optimized {
+        Some(o) => (o.name, o.mime.to_string(), o.size),
+        None => (name.to_string(), mime.to_string(), size),
+    };
 
     let result = async {
         if use_s3 {
             s3::put(&state.pool, id, &path).await?;
         }
-        let name = unique_name(&state.pool, owner_id, folder_id, name).await?;
+        let name = unique_name(&state.pool, owner_id, folder_id, &name).await?;
         let file = sqlx::query_as::<_, File>(
             "INSERT INTO files (id, owner_id, folder_id, name, size, mime, storage)
              VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *",
@@ -91,7 +104,7 @@ pub async fn finish_file(
         .bind(folder_id)
         .bind(&name)
         .bind(size)
-        .bind(mime)
+        .bind(&mime)
         .bind(storage)
         .fetch_one(&state.pool)
         .await?;
@@ -115,6 +128,7 @@ pub async fn save_upload(
     folder_id: Option<&str>,
     mut field: Field<'_>,
     use_s3: bool,
+    optimize: bool,
 ) -> Result<File, ApiError> {
     let name = valid_name(
         field
@@ -157,7 +171,10 @@ pub async fn save_upload(
         return Err(e);
     }
 
-    finish_file(state, owner_id, folder_id, &id, &name, &mime, size, use_s3).await
+    finish_file(
+        state, owner_id, folder_id, &id, &name, &mime, size, use_s3, optimize,
+    )
+    .await
 }
 
 pub async fn upload(
@@ -176,7 +193,15 @@ pub async fn upload(
         .map_err(|_| ApiError::BadRequest("Invalid upload"))?
         .ok_or(ApiError::BadRequest("No file"))?;
 
-    let file = save_upload(&state, &user.id, q.folder_id.as_deref(), field, q.s3).await?;
+    let file = save_upload(
+        &state,
+        &user.id,
+        q.folder_id.as_deref(),
+        field,
+        q.s3,
+        q.optimize,
+    )
+    .await?;
 
     activity::record(
         &state.pool,
