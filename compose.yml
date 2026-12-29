@@ -5,6 +5,9 @@ services:
       - "127.0.0.1:6577:6577"
     environment:
       JWT_SECRET: ${JWT_SECRET}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      IMAGE_SCALE: ${IMAGE_SCALE:-50}
+      IMAGE_QUALITY: ${IMAGE_QUALITY:-50}
     volumes:
       - cooldsync-data:/data
     restart: unless-stopped
