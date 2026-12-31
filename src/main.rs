@@ -1,6 +1,7 @@
 mod access;
 mod activity;
 mod auth;
+mod autoban;
 mod db;
 mod error;
 mod extract;

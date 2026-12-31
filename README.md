@@ -205,8 +205,10 @@ The API tokens page also includes HTML form and Postman examples.
 - ✔️ S3 support, IP and subnet blocking, HTTP request logs
 - ✔️ Public share links (7 days or never expiring)
 - ✔️ Optional images optimization when uploaded (Webp / 50% Quality & Scale)
-- Signed URL only access
-- ❌ Realtime notifications
+- ✔️ Auto ban suspecious IP access like .env, .git, .aws, wp-, wordpress or php
+- Live files editor for text, html files (for now)
+- ❌ (Public share links are available) Signed URL only access
+- ❌ (No need) Realtime notifications
 
 ```
 Just for me to remember

@@ -18,7 +18,8 @@ use sqlx::SqlitePool;
 use tokio::sync::mpsc;
 
 use crate::{
-    AppState, activity, auth::Claims, error::ApiError, extract::AdminUser, tokens::hash_token,
+    AppState, activity, auth::Claims, autoban::AutoBan, error::ApiError, extract::AdminUser,
+    tokens::hash_token,
 };
 
 const PAGE_SIZE: i64 = 50;
@@ -102,6 +103,7 @@ pub struct HttpLog {
     tx: mpsc::Sender<Entry>,
     blocked: Arc<RwLock<HashSet<Network>>>,
     trust_proxy: bool,
+    autoban: AutoBan,
 }
 
 pub async fn init(pool: &SqlitePool) -> anyhow::Result<()> {
@@ -154,6 +156,8 @@ impl HttpLog {
             .await?;
         let blocked = stored.iter().filter_map(|ip| Network::parse(ip)).collect();
 
+        let autoban = AutoBan::start(&pool).await?;
+
         let (tx, rx) = mpsc::channel(QUEUE_SIZE);
         tokio::spawn(write(pool, rx));
 
@@ -161,6 +165,7 @@ impl HttpLog {
             tx,
             blocked: Arc::new(RwLock::new(blocked)),
             trust_proxy: std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1"),
+            autoban,
         })
     }
 
@@ -178,6 +183,38 @@ impl HttpLog {
 
     fn is_blocked(&self, ip: IpAddr) -> bool {
         self.blocked.read().unwrap().iter().any(|n| n.contains(ip))
+    }
+
+    async fn auto_block(&self, pool: &SqlitePool, ip: IpAddr, path: &str) {
+        let Some(network) = Network::parse(&ip.to_string()) else {
+            return;
+        };
+        if !self.blocked.write().unwrap().insert(network) {
+            return;
+        }
+
+        let reason = format!("auto: {path}");
+        let saved = sqlx::query(
+            "INSERT OR IGNORE INTO ip_blocks (ip, reason, created_by) VALUES (?, ?, 'auto')",
+        )
+        .bind(network.to_string())
+        .bind(&reason)
+        .execute(pool)
+        .await;
+        if let Err(e) = saved {
+            eprintln!("auto block error: {e}");
+            return;
+        }
+
+        activity::record(
+            pool,
+            None,
+            "system",
+            "ip.block",
+            Some(&network.to_string()),
+            Some(&reason),
+        )
+        .await;
     }
 }
 
@@ -288,12 +325,23 @@ pub async fn track(
     });
     let token_hash = bearer.filter(|_| user_id.is_none()).map(hash_token);
 
-    let blocked = state.http_log.is_blocked(ip);
+    let mut blocked = state.http_log.is_blocked(ip);
+    if !blocked && user_id.is_none() && state.http_log.autoban.should_block(ip, req.uri().path()) {
+        state.http_log.auto_block(&state.pool, ip, &path).await;
+        blocked = true;
+    }
     let response = if blocked {
         (StatusCode::FORBIDDEN, "Forbidden").into_response()
     } else {
         next.run(req).await
     };
+
+    let signed_in = user_id.is_some()
+        || (response.status().is_success()
+            && (path == "/auth/login" || (path == "/public/upload" && token_hash.is_some())));
+    if !blocked && signed_in {
+        state.http_log.autoban.trust(&state.pool, ip).await;
+    }
 
     if !is_noise(&method, &path, response.status()) {
         let _ = state.http_log.tx.try_send(Entry {
