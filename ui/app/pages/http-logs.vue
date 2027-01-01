@@ -36,8 +36,9 @@
                     <h2 class="flex-1 font-medium">Traffic</h2>
                     <button class="btn" :class="hourly ? 'btn-primary' : 'btn-ghost'" @click="setRange(true)">24
                         hours</button>
-                    <button class="btn" :class="hourly ? 'btn-ghost' : 'btn-primary'" @click="setRange(false)">10
-                        days</button>
+                    <button class="btn" :class="hourly ? 'btn-ghost' : 'btn-primary'" @click="setRange(false)">
+                        {{ days }} {{ days === 1 ? 'day' : 'days' }}
+                    </button>
                 </div>
                 <div class="flex gap-4 text-xs text-muted">
                     <span class="flex items-center gap-1"><span class="w-2 h-2 bg-primary" /> Unique IPs</span>
@@ -46,7 +47,8 @@
 
                 <div v-for="chart in charts" :key="chart.key" class="flex flex-col gap-1">
                     <span class="font-mono text-xs text-muted">max {{ chart.max }}</span>
-                    <div class="flex items-end gap-1 h-24 border-b border-line">
+                    <div class="flex items-end h-24 border-b border-line"
+                        :class="series.length > 60 ? 'gap-0' : 'gap-1'">
                         <div v-for="b in series" :key="b.key" class="flex-1 rounded-t" :class="chart.color"
                             :style="{ height: (b[chart.key] / chart.max) * 100 + '%' }"
                             :title="`${b.label}: ${b.requests} requests from ${b.visitors} IPs`" />
@@ -157,13 +159,15 @@ const errorsOnly = ref(false)
 const newIp = ref('')
 const reason = ref('')
 const error = ref('')
+const days = ref(10)
 
 const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 
 const series = computed(() => {
     const found = new Map(buckets.value.map((b) => [b.bucket, b]))
-    const count = hourly.value ? 25 : 11
+    const count = hourly.value ? 25 : days.value + 1
     const step = hourly.value ? 3600000 : 86400000
+
 
     return Array.from({ length: count }, (_, i) => {
         const iso = new Date(Date.now() - (count - 1 - i) * step).toISOString()
@@ -221,8 +225,12 @@ async function loadBlocks() {
     blocks.value = await api('/api/ip-blocks')
 }
 
+async function loadSettings() {
+    days.value = (await api('/api/settings/logs')).retention_days
+}
+
 function refresh() {
-    return run(() => Promise.all([loadStats(), loadRows(), loadBlocks()]))
+    return run(() => Promise.all([loadSettings(), loadStats(), loadRows(), loadBlocks()]))
 }
 
 function setRange(value) {

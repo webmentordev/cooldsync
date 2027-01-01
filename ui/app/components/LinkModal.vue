@@ -49,10 +49,11 @@ const links = ref([])
 const error = ref('')
 const loading = ref(false)
 const copiedId = ref('')
+const days = ref(7)
 
 const options = computed(() =>
     [
-        { label: 'Expires in 7 days', permanent: false },
+        { label: links.value.some((l) => !l.permanent) ? 'Temporary link' : `Expires in ${days.value} ${days.value === 1 ? 'day' : 'days'}`, permanent: false },
         { label: 'Never expires', permanent: true },
     ].map((o) => ({ ...o, link: links.value.find((l) => l.permanent === o.permanent) })),
 )
@@ -94,5 +95,7 @@ function remove(link) {
     run(() => api(`/api/files/${props.item.id}/links/${link.id}`, { method: 'DELETE' }))
 }
 
-onMounted(() => run(async () => { }))
+onMounted(() => run(async () => {
+    days.value = (await api('/api/settings/links')).expiry_days
+}))
 </script>

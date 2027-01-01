@@ -76,6 +76,8 @@ async fn main() -> Result<()> {
 
     links::init(&pool).await?;
 
+    images::init(&pool).await?;
+
     remote::clear_partials().await;
 
     let args: Vec<String> = std::env::args().collect();
@@ -133,7 +135,7 @@ async fn main() -> Result<()> {
     let state = AppState {
         pool: pool.clone(),
         jwt_secret,
-        downloads: remote::Downloads::from_env(),
+        downloads: remote::Downloads::start(&pool).await?,
         http_log,
     };
 
@@ -174,7 +176,23 @@ async fn main() -> Result<()> {
         .route("/ip-blocks", get(http_logs::blocks).post(http_logs::block))
         .route("/ip-blocks/{ip}", delete(http_logs::unblock))
         .route("/files/{id}/links", get(links::list).post(links::create))
-        .route("/files/{id}/links/{link_id}", delete(links::delete));
+        .route("/files/{id}/links/{link_id}", delete(links::delete))
+        .route(
+            "/settings/logs",
+            get(http_logs::settings).put(http_logs::save_settings),
+        )
+        .route(
+            "/settings/images",
+            get(images::settings).put(images::save_settings),
+        )
+        .route(
+            "/settings/links",
+            get(links::settings).put(links::save_settings),
+        )
+        .route(
+            "/settings/downloads",
+            get(remote::settings).put(remote::save_settings),
+        );
 
     let app = Router::new()
         .route("/health", get(health_check))

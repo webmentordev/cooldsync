@@ -19,7 +19,11 @@ use reqwest::{
     redirect,
 };
 use serde::{Deserialize, Serialize};
-use tokio::{io::AsyncWriteExt, sync::Semaphore};
+use sqlx::SqlitePool;
+use tokio::{
+    io::AsyncWriteExt,
+    sync::{OwnedSemaphorePermit, Semaphore},
+};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -28,7 +32,7 @@ use crate::{
     access::{require_folder_owner, valid_name},
     activity,
     error::ApiError,
-    extract::AuthUser,
+    extract::{AdminUser, AuthUser},
     files::{File, STORAGE_DIR, finish_file, storage_path},
     s3,
 };
@@ -139,22 +143,62 @@ impl Job {
     }
 }
 
+struct Limit {
+    size: usize,
+    debt: usize,
+}
+
 #[derive(Clone)]
 pub struct Downloads {
     jobs: Arc<Mutex<HashMap<String, Arc<Job>>>>,
     slots: Arc<Semaphore>,
+    limit: Arc<Mutex<Limit>>,
 }
 
 impl Downloads {
-    pub fn from_env() -> Self {
-        let limit = std::env::var("QUEUE")
-            .ok()
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .filter(|n| *n >= 1)
-            .unwrap_or(1);
-        Self {
+    pub async fn start(pool: &SqlitePool) -> anyhow::Result<Self> {
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS download_settings (
+                id    INTEGER PRIMARY KEY CHECK (id = 1),
+                queue INTEGER NOT NULL DEFAULT 1
+            )",
+        )
+        .execute(pool)
+        .await?;
+        sqlx::query("INSERT OR IGNORE INTO download_settings (id) VALUES (1)")
+            .execute(pool)
+            .await?;
+        let queue: i64 = sqlx::query_scalar("SELECT queue FROM download_settings WHERE id = 1")
+            .fetch_one(pool)
+            .await?;
+        let size = queue.max(1) as usize;
+
+        Ok(Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
-            slots: Arc::new(Semaphore::new(limit)),
+            slots: Arc::new(Semaphore::new(size)),
+            limit: Arc::new(Mutex::new(Limit { size, debt: 0 })),
+        })
+    }
+
+    fn set_limit(&self, size: usize) {
+        let mut limit = self.limit.lock().unwrap();
+        if size > limit.size {
+            let grow = size - limit.size;
+            let repaid = grow.min(limit.debt);
+            limit.debt -= repaid;
+            self.slots.add_permits(grow - repaid);
+        } else {
+            let shrink = limit.size - size;
+            limit.debt += shrink - self.slots.forget_permits(shrink);
+        }
+        limit.size = size;
+    }
+
+    fn release(&self, permit: OwnedSemaphorePermit) {
+        let mut limit = self.limit.lock().unwrap();
+        if limit.debt > 0 {
+            limit.debt -= 1;
+            permit.forget();
         }
     }
 
@@ -347,6 +391,45 @@ pub async fn dismiss(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct DownloadSettings {
+    queue: usize,
+}
+
+pub async fn settings(State(state): State<AppState>, _admin: AdminUser) -> Json<DownloadSettings> {
+    let queue = state.downloads.limit.lock().unwrap().size;
+    Json(DownloadSettings { queue })
+}
+
+pub async fn save_settings(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Json(req): Json<DownloadSettings>,
+) -> Result<StatusCode, ApiError> {
+    if !(1..=20).contains(&req.queue) {
+        return Err(ApiError::BadRequest("Queue must be 1 to 20"));
+    }
+
+    sqlx::query("UPDATE download_settings SET queue = ? WHERE id = 1")
+        .bind(req.queue as i64)
+        .execute(&state.pool)
+        .await?;
+    state.downloads.set_limit(req.queue);
+
+    let detail = format!("{} downloads at once", req.queue);
+    activity::record(
+        &state.pool,
+        Some(&admin.id),
+        &admin.username,
+        "settings.downloads",
+        None,
+        Some(&detail),
+    )
+    .await;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn is_admin(state: &AppState, user_id: &str) -> Result<bool, ApiError> {
     let role: Option<String> = sqlx::query_scalar("SELECT role FROM users WHERE id = ?")
         .bind(user_id)
@@ -366,7 +449,7 @@ async fn visible_job(state: &AppState, user_id: &str, id: &str) -> Result<Arc<Jo
 async fn run(state: AppState, job: Arc<Job>, url: Url, explicit: Option<String>) {
     let host = url.host_str().unwrap_or("unknown").to_string();
 
-    let _permit = tokio::select! {
+    let permit = tokio::select! {
         p = state.downloads.slots.clone().acquire_owned() => match p {
             Ok(p) => p,
             Err(_) => {
@@ -401,6 +484,8 @@ async fn run(state: AppState, job: Arc<Job>, url: Url, explicit: Option<String>)
         Ok(Outcome::Cancelled) => job.finish(Status::Cancelled, None, None),
         Err(e) => job.finish(Status::Failed, Some(error_message(&e)), None),
     }
+
+    state.downloads.release(permit);
 }
 
 enum Outcome {

@@ -81,7 +81,7 @@ pub async fn finish_file(
     let storage = if use_s3 { "s3" } else { "local" };
 
     let optimized = if optimize {
-        images::optimize(&path, name).await
+        images::optimize(&state.pool, &path, name).await
     } else {
         None
     };

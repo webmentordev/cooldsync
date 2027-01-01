@@ -11,7 +11,13 @@ use sqlx::SqlitePool;
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
-use crate::{AppState, activity, error::ApiError, extract::AuthUser, files::storage_path, s3};
+use crate::{
+    AppState, activity,
+    error::ApiError,
+    extract::{AdminUser, AuthUser},
+    files::storage_path,
+    s3,
+};
 
 const INLINE_TYPES: [&str; 10] = [
     "image/png",
@@ -53,7 +59,67 @@ pub async fn init(pool: &SqlitePool) -> anyhow::Result<()> {
     )
     .execute(pool)
     .await?;
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS link_settings (
+            id          INTEGER PRIMARY KEY CHECK (id = 1),
+            expiry_days INTEGER NOT NULL DEFAULT 7
+        )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query("INSERT OR IGNORE INTO link_settings (id) VALUES (1)")
+        .execute(pool)
+        .await?;
+
     Ok(())
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct LinkSettings {
+    expiry_days: i64,
+}
+
+async fn load_days(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT expiry_days FROM link_settings WHERE id = 1")
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn settings(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> Result<Json<LinkSettings>, ApiError> {
+    let expiry_days = load_days(&state.pool).await?;
+    Ok(Json(LinkSettings { expiry_days }))
+}
+
+pub async fn save_settings(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Json(req): Json<LinkSettings>,
+) -> Result<StatusCode, ApiError> {
+    if !(1..=365).contains(&req.expiry_days) {
+        return Err(ApiError::BadRequest("Expiry must be 1 to 365 days"));
+    }
+
+    sqlx::query("UPDATE link_settings SET expiry_days = ? WHERE id = 1")
+        .bind(req.expiry_days)
+        .execute(&state.pool)
+        .await?;
+
+    let detail = format!("links expire after {} days", req.expiry_days);
+    activity::record(
+        &state.pool,
+        Some(&admin.id),
+        &admin.username,
+        "settings.links",
+        None,
+        Some(&detail),
+    )
+    .await;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn require_owner(
@@ -106,6 +172,8 @@ pub async fn create(
     let name = require_owner(&state.pool, &user.id, &file_id).await?;
     remove_expired(&state.pool, &file_id).await?;
 
+    let days = load_days(&state.pool).await?;
+
     let token: String = rand::thread_rng()
         .sample_iter(&Alphanumeric)
         .take(32)
@@ -114,12 +182,13 @@ pub async fn create(
 
     let inserted = sqlx::query(
         "INSERT OR IGNORE INTO file_links (id, file_id, token, permanent, expires_at)
-         VALUES (?1, ?2, ?3, ?4, CASE WHEN ?4 THEN NULL ELSE datetime('now', '+7 days') END)",
+         VALUES (?1, ?2, ?3, ?4, CASE WHEN ?4 THEN NULL ELSE datetime('now', '+' || ?5 || ' days') END)",
     )
     .bind(Uuid::now_v7().to_string())
     .bind(&file_id)
     .bind(&token)
     .bind(req.permanent)
+    .bind(days)
     .execute(&state.pool)
     .await?;
 
@@ -133,17 +202,18 @@ pub async fn create(
     .await?;
 
     if inserted.rows_affected() > 0 {
+        let detail = if req.permanent {
+            "never expires".to_string()
+        } else {
+            format!("{days} days")
+        };
         activity::record(
             &state.pool,
             Some(&user.id),
             &user.username,
             "file.link.create",
             Some(&name),
-            Some(if req.permanent {
-                "never expires"
-            } else {
-                "7 days"
-            }),
+            Some(&detail),
         )
         .await;
     }

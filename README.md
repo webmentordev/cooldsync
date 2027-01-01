@@ -9,7 +9,7 @@ Cooldsync is an open-source, self-hosted cloud storage platform delivered as a s
 - Drag and drop uploads with progress indicator
 - Download files directly from a URL, with a background queue
 - Optional image optimization (WebP, smaller size) on upload
-- Share files and folders with other users, or with public share links (7 days or never expiring)
+- Share files and folders with other users, or with public share links (temporary or never expiring)
 - Roles: super admin, admin, and user
 - Optional S3 storage, configured from the admin panel
 - HTTP request logs and IP or subnet blocking
@@ -17,6 +17,8 @@ Cooldsync is an open-source, self-hosted cloud storage platform delivered as a s
 - Activity logging with 90-day cleanup
 - SQLite with WAL mode, no external services required
 - CLI for password, email, role, and IP unblock management
+- Optional auto-ban for IPs that probe for files such as `.env`, `.php`, or WordPress paths
+- Link expiry, log retention, image optimization, and download queue managed from the Settings page
 
 ## Build & Run
 
@@ -31,9 +33,6 @@ Create a `.env` file in the project root:
 ```env
 JWT_SECRET=your-secret-here
 PORT=6577
-QUEUE=1
-IMAGE_SCALE=50
-IMAGE_QUALITY=50
 ```
 
 Generate a `JWT_SECRET` with `openssl rand -hex 32` (any long random string also works), then start the server:
@@ -77,8 +76,6 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET}
       TRUST_PROXY: ${TRUST_PROXY:-0}
-      IMAGE_SCALE: ${IMAGE_SCALE:-50}
-      IMAGE_QUALITY: ${IMAGE_QUALITY:-50}
     volumes:
       - cooldsync-data:/data
     restart: unless-stopped
@@ -117,19 +114,32 @@ Sign in, add other users from the Users page, and delete `auth.txt` once you hav
 
 When upgrading an existing installation, the oldest account becomes the super admin.
 
+## Settings
+
+Admins can change these on the Settings page. Changes apply without a restart.
+
+| Setting | Default | Description |
+|---|---|---|
+| Auto-ban | off | Block IPs that request suspicious paths |
+| HTTP log retention | 10 days | How long request logs are kept (1 to 365) |
+| Image scale | 50% | Percent of the original width and height to keep (1 to 100) |
+| WebP quality | 50 | Quality of optimized images (1 to 100) |
+| Link expiry | 7 days | Lifetime of new temporary share links (1 to 365) |
+| Download queue | 1 | Number of URL downloads to run at once (1 to 20) |
+
 ## S3 Storage
 
 Files are stored on local disk by default. To use S3, sign in as an admin, open Settings, enter your endpoint, region, bucket, access key, and secret key, then save. API uploads can then use `s3=true`.
 
 ## Image Optimization
 
-Tick "Optimize images" in the panel, or pass `optimize=true` in API uploads. JPEG, PNG, WebP, BMP, and TIFF images are converted to WebP and resized using `IMAGE_SCALE` (percent of width and height) and `IMAGE_QUALITY`.
+Tick "Optimize images" in the panel, or pass `optimize=true` in API uploads. JPEG, PNG, WebP, BMP, and TIFF images are converted to WebP and resized using the image scale and WebP quality from Settings.
 
 The original is not kept and metadata is removed. Other files, animated images, images over 50 megapixels, and images that would not get smaller are stored unchanged.
 
 ## HTTP Logs & IP Blocking
 
-Admins can view HTTP request logs (kept for 10 days) with a traffic graph and top visitors, and block a single IP (`203.0.113.7`) or a subnet (`203.0.113.0/24`). Blocked addresses receive `403 Forbidden`. The widest allowed ranges are `/16` for IPv4 and `/48` for IPv6, and you cannot block your own address.
+Admins can view HTTP request logs (kept for 10 days by default) with a traffic graph and top visitors, and block a single IP (`203.0.113.7`) or a subnet (`203.0.113.0/24`). Blocked addresses receive `403 Forbidden`. The widest allowed ranges are `/16` for IPv4 and `/48` for IPv6, and you cannot block your own address.
 
 If you lock yourself out, unblock from the command line and restart the server:
 
@@ -145,6 +155,12 @@ docker restart cooldsync
 ```
 
 Behind a reverse proxy, set `TRUST_PROXY=1` and make sure your proxy sends `X-Forwarded-For`. Only enable it when Cooldsync is reachable solely through the proxy, otherwise visitors can fake their IP. Only one proxy hop is supported.
+
+### Auto-ban
+
+When enabled in Settings, an IP is blocked as soon as it requests a path part starting with `.env`, `.git`, `.aws`, `wp-`, `wordpress`, or `php`, or ending in `.env` or `.php`.
+
+IPs that have signed in or used a valid API token are never auto-banned, and neither are local or private addresses. Auto-banned IPs show as blocked by `auto` and can be unblocked like any other. Turning auto-ban off keeps existing blocks. Requests from blocked IPs are not logged.
 
 ## CLI
 
@@ -194,19 +210,18 @@ The API tokens page also includes HTML form and Postman examples.
 |---|---|---|
 | `JWT_SECRET` | none, required | Secret used to sign session tokens |
 | `PORT` | `6577` | Port to listen on |
-| `QUEUE` | `1` | Number of URL downloads to process at once |
 | `TRUST_PROXY` | off | Set to `1` to read the visitor's IP from `X-Forwarded-For` |
-| `IMAGE_SCALE` | `50` | Percent of the original width and height to keep (1 to 100) |
-| `IMAGE_QUALITY` | `50` | WebP quality (1 to 100) |
+| `MAX_REMOTE_BYTES` | 10 GiB | Largest file that can be downloaded from a URL, in bytes |
 
 ## Future changes
 
 - ✔️ Super admin role and GitHub Actions build
 - ✔️ S3 support, IP and subnet blocking, HTTP request logs
-- ✔️ Public share links (7 days or never expiring)
-- ✔️ Optional images optimization when uploaded (Webp / 50% Quality & Scale)
-- ✔️ Auto ban suspecious IP access like .env, .git, .aws, wp-, wordpress or php
+- ✔️ Public share links (configurable expiry or never expiring)
+- ✔️ Optional images optimization when uploaded (WebP, configurable quality and scale)
+- ✔️ Auto ban suspicious IP access like .env, .git, .aws, wp-, wordpress or php
 - Live files editor for text, html files (for now)
+- Let users update their password from the panel
 - ❌ (Public share links are available) Signed URL only access
 - ❌ (No need) Realtime notifications
 

@@ -1,7 +1,10 @@
 use std::{
     collections::HashSet,
     net::{IpAddr, SocketAddr},
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 
@@ -104,6 +107,8 @@ pub struct HttpLog {
     blocked: Arc<RwLock<HashSet<Network>>>,
     trust_proxy: bool,
     autoban: AutoBan,
+    auto_ban: Arc<AtomicBool>,
+    retention_days: Arc<AtomicI64>,
 }
 
 pub async fn init(pool: &SqlitePool) -> anyhow::Result<()> {
@@ -128,6 +133,12 @@ pub async fn init(pool: &SqlitePool) -> anyhow::Result<()> {
             created_by TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         )",
+        "CREATE TABLE IF NOT EXISTS log_settings (
+            id             INTEGER PRIMARY KEY CHECK (id = 1),
+            auto_ban       INTEGER NOT NULL DEFAULT 0,
+            retention_days INTEGER NOT NULL DEFAULT 10
+        )",
+        "INSERT OR IGNORE INTO log_settings (id) VALUES (1)",
     ];
 
     for sql in statements {
@@ -158,14 +169,22 @@ impl HttpLog {
 
         let autoban = AutoBan::start(&pool).await?;
 
+        let (auto_ban, days): (bool, i64) =
+            sqlx::query_as("SELECT auto_ban, retention_days FROM log_settings WHERE id = 1")
+                .fetch_one(&pool)
+                .await?;
+        let retention_days = Arc::new(AtomicI64::new(days));
+
         let (tx, rx) = mpsc::channel(QUEUE_SIZE);
-        tokio::spawn(write(pool, rx));
+        tokio::spawn(write(pool, rx, retention_days.clone()));
 
         Ok(Self {
             tx,
             blocked: Arc::new(RwLock::new(blocked)),
             trust_proxy: std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1"),
             autoban,
+            auto_ban: Arc::new(AtomicBool::new(auto_ban)),
+            retention_days,
         })
     }
 
@@ -218,7 +237,7 @@ impl HttpLog {
     }
 }
 
-async fn write(pool: SqlitePool, mut rx: mpsc::Receiver<Entry>) {
+async fn write(pool: SqlitePool, mut rx: mpsc::Receiver<Entry>, retention_days: Arc<AtomicI64>) {
     let mut cleanup = tokio::time::interval(Duration::from_secs(60 * 60));
     let mut batch = Vec::new();
 
@@ -234,17 +253,20 @@ async fn write(pool: SqlitePool, mut rx: mpsc::Receiver<Entry>) {
                 batch.clear();
             }
             _ = cleanup.tick() => {
-                let deleted = sqlx::query(
-                    "DELETE FROM http_logs WHERE created_at < datetime('now', '-10 days')",
-                )
-                .execute(&pool)
-                .await;
-                if let Err(e) = deleted {
+                if let Err(e) = delete_old(&pool, retention_days.load(Relaxed)).await {
                     eprintln!("http log cleanup error: {e}");
                 }
             }
         }
     }
+}
+
+async fn delete_old(pool: &SqlitePool, days: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM http_logs WHERE created_at < datetime('now', '-' || ? || ' days')")
+        .bind(days)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 async fn insert(pool: &SqlitePool, batch: &[Entry]) -> Result<(), sqlx::Error> {
@@ -299,6 +321,10 @@ pub async fn track(
 ) -> Response {
     let started = Instant::now();
     let ip = state.http_log.client_ip(req.headers(), peer);
+    if state.http_log.is_blocked(ip) {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+
     let method = req.method().clone();
     let path: String = if req.uri().path().starts_with("/s/") {
         "/s/[hidden]".to_string()
@@ -325,12 +351,11 @@ pub async fn track(
     });
     let token_hash = bearer.filter(|_| user_id.is_none()).map(hash_token);
 
-    let mut blocked = state.http_log.is_blocked(ip);
-    if !blocked && user_id.is_none() && state.http_log.autoban.should_block(ip, req.uri().path()) {
+    let banned = state.http_log.auto_ban.load(Relaxed)
+        && user_id.is_none()
+        && state.http_log.autoban.should_block(ip, req.uri().path());
+    let response = if banned {
         state.http_log.auto_block(&state.pool, ip, &path).await;
-        blocked = true;
-    }
-    let response = if blocked {
         (StatusCode::FORBIDDEN, "Forbidden").into_response()
     } else {
         next.run(req).await
@@ -339,7 +364,7 @@ pub async fn track(
     let signed_in = user_id.is_some()
         || (response.status().is_success()
             && (path == "/auth/login" || (path == "/public/upload" && token_hash.is_some())));
-    if !blocked && signed_in {
+    if signed_in {
         state.http_log.autoban.trust(&state.pool, ip).await;
     }
 
@@ -461,9 +486,10 @@ pub async fn stats(
     Query(q): Query<StatsQuery>,
 ) -> Result<Json<Stats>, ApiError> {
     let (format, since) = if q.hourly {
-        ("%Y-%m-%d %H", "-24 hours")
+        ("%Y-%m-%d %H", "-24 hours".to_string())
     } else {
-        ("%Y-%m-%d", "-10 days")
+        let days = state.http_log.retention_days.load(Relaxed);
+        ("%Y-%m-%d", format!("-{days} days"))
     };
 
     let buckets = sqlx::query_as(
@@ -474,7 +500,7 @@ pub async fn stats(
          GROUP BY bucket ORDER BY bucket",
     )
     .bind(format)
-    .bind(since)
+    .bind(&since)
     .fetch_all(&state.pool)
     .await?;
 
@@ -487,7 +513,7 @@ pub async fn stats(
          FROM http_logs WHERE created_at >= datetime('now', ?1)
          GROUP BY ip ORDER BY requests DESC LIMIT 10",
     )
-    .bind(since)
+    .bind(&since)
     .fetch_all(&state.pool)
     .await?;
 
@@ -592,6 +618,59 @@ pub async fn unblock(
         "ip.unblock",
         Some(&network.to_string()),
         None,
+    )
+    .await;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct LogSettings {
+    auto_ban: bool,
+    retention_days: i64,
+}
+
+pub async fn settings(State(state): State<AppState>, _admin: AdminUser) -> Json<LogSettings> {
+    Json(LogSettings {
+        auto_ban: state.http_log.auto_ban.load(Relaxed),
+        retention_days: state.http_log.retention_days.load(Relaxed),
+    })
+}
+
+pub async fn save_settings(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Json(req): Json<LogSettings>,
+) -> Result<StatusCode, ApiError> {
+    if !(1..=365).contains(&req.retention_days) {
+        return Err(ApiError::BadRequest("Retention must be 1 to 365 days"));
+    }
+
+    sqlx::query("UPDATE log_settings SET auto_ban = ?, retention_days = ? WHERE id = 1")
+        .bind(req.auto_ban)
+        .bind(req.retention_days)
+        .execute(&state.pool)
+        .await?;
+
+    state.http_log.auto_ban.store(req.auto_ban, Relaxed);
+    state
+        .http_log
+        .retention_days
+        .store(req.retention_days, Relaxed);
+    delete_old(&state.pool, req.retention_days).await?;
+
+    let detail = format!(
+        "auto-ban {}, keep {} days",
+        if req.auto_ban { "on" } else { "off" },
+        req.retention_days
+    );
+    activity::record(
+        &state.pool,
+        Some(&admin.id),
+        &admin.username,
+        "settings.logs",
+        None,
+        Some(&detail),
     )
     .await;
 
