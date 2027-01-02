@@ -63,7 +63,7 @@
             <div class="card divide-y divide-line">
                 <h2 class="px-4 py-3 font-medium">Top visitors</h2>
                 <p v-if="!visitors.length" class="p-6 text-center text-sm text-muted">No visitors yet</p>
-                <div v-for="v in visitors" :key="v.ip" class="flex items-center gap-3 px-4 py-2">
+                <div v-for="v in visitors.slice(0, visitorLimit)" :key="v.ip" class="flex items-center gap-3 px-4 py-2">
                     <button class="flex-1 min-w-0 text-left" @click="filterBy(v.ip)">
                         <span class="block font-mono text-sm truncate">{{ v.ip }}</span>
                         <span class="block text-xs text-muted truncate">
@@ -73,6 +73,12 @@
                     </button>
                     <span v-if="v.blocked" class="text-xs text-red-400">Blocked</span>
                     <button v-else class="btn btn-ghost hover:text-red-400" @click="block(v.ip)">Block</button>
+                </div>
+                <div v-if="visitors.length > 5" class="flex justify-center gap-2 px-4 py-2">
+                    <button v-if="visitors.length > visitorLimit" class="btn btn-ghost" @click="visitorLimit += 10">
+                        Load more ({{ visitors.length - visitorLimit }})
+                    </button>
+                    <button v-if="visitorLimit > 5" class="btn btn-ghost" @click="visitorLimit = 5">Show less</button>
                 </div>
             </div>
 
@@ -86,7 +92,7 @@
                     <input v-model="reason" type="text" placeholder="Reason (optional)" class="field flex-1" />
                     <button type="submit" class="btn btn-primary">Block</button>
                 </form>
-                <div v-for="b in blocks" :key="b.ip" class="flex items-center gap-3">
+                <div v-for="b in blocks.slice(0, blockLimit)" :key="b.ip" class="flex items-center gap-3">
                     <span class="flex-1 min-w-0">
                         <span class="block font-mono text-sm truncate">{{ b.ip }}</span>
                         <span class="block text-xs text-muted truncate">
@@ -94,6 +100,12 @@
                         </span>
                     </span>
                     <button class="btn btn-ghost" @click="unblock(b.ip)">Unblock</button>
+                </div>
+                <div v-if="blocks.length > 5" class="flex justify-center gap-2">
+                    <button v-if="blocks.length > blockLimit" class="btn btn-ghost" @click="blockLimit += 10">
+                        Load more ({{ blocks.length - blockLimit }})
+                    </button>
+                    <button v-if="blockLimit > 5" class="btn btn-ghost" @click="blockLimit = 5">Show less</button>
                 </div>
             </div>
 
@@ -150,6 +162,8 @@ const hourly = ref(true)
 const buckets = ref([])
 const visitors = ref([])
 const blocks = ref([])
+const visitorLimit = ref(5)
+const blockLimit = ref(5)
 const rows = ref([])
 const total = ref(0)
 const pageSize = ref(50)
@@ -167,7 +181,6 @@ const series = computed(() => {
     const found = new Map(buckets.value.map((b) => [b.bucket, b]))
     const count = hourly.value ? 25 : days.value + 1
     const step = hourly.value ? 3600000 : 86400000
-
 
     return Array.from({ length: count }, (_, i) => {
         const iso = new Date(Date.now() - (count - 1 - i) * step).toISOString()
@@ -235,6 +248,7 @@ function refresh() {
 
 function setRange(value) {
     hourly.value = value
+    visitorLimit.value = 5
     run(loadStats)
 }
 

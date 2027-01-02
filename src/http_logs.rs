@@ -511,7 +511,7 @@ pub async fn stats(
                 group_concat(DISTINCT username) AS users,
                 MAX(created_at) AS last_seen
          FROM http_logs WHERE created_at >= datetime('now', ?1)
-         GROUP BY ip ORDER BY requests DESC LIMIT 10",
+         GROUP BY ip ORDER BY requests DESC LIMIT 100",
     )
     .bind(&since)
     .fetch_all(&state.pool)
